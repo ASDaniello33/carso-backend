@@ -21,6 +21,8 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage  # noqa
 
 from app.agents.images_outils import (  # noqa: E402
     TEXTE_SANS_FICHE,
+    ImagesOutilsMiddleware,
+    assainir_medias,
     deplacer_images_outils,
 )
 from app.agents.providers import build_chat_model  # noqa: E402
@@ -30,6 +32,9 @@ IMAGE: dict[str, Any] = {
     "image_url": {"url": "data:image/png;base64,iVBORw0KGgo="},
 }
 FICHE = '{"ok": true, "nom": "plan.png", "vision_activee": true}'
+
+#: Référence de pièce jointe : un schéma interne, jamais une URL de fournisseur.
+REFERENCE = "document://931e1821-763c-4f64-b14a-f3911605d27d"
 
 
 def _resultat_image(contenu: list[Any] | None = None, nom: str = "lire_image") -> ToolMessage:
@@ -221,6 +226,123 @@ class TestDansLeGrapheReel:
         ]
         assert porteurs, [type(m).__name__ for m in dernier]
         assert type(porteurs[0]).__name__ == "HumanMessage"
+
+
+class TestReferencesInternesJamaisEnvoyees:
+    """Un 400 du fournisseur ne doit plus venir d'une référence interne.
+
+    Constat du 07/12 (``agent_generateur_offre``) : « Image, video and audio
+    inputs must be http(s) or data: URLs; local files and paths are not
+    accepted ». ``ag-ui-langgraph`` convertit une source ``document://<id>`` en
+    bloc ``image_url`` sans regarder son schéma ; ce module est le dernier
+    passage avant le fournisseur, donc c'est ici que la garde s'applique.
+    """
+
+    def test_une_reference_document_devient_un_texte(self) -> None:
+        sequence = [
+            HumanMessage(
+                content=[
+                    {"type": "text", "text": "vois cette image"},
+                    {"type": "image_url", "image_url": {"url": REFERENCE}},
+                ]
+            )
+        ]
+
+        resultat = assainir_medias(sequence)
+
+        blocs = resultat[0].content
+        assert [bloc.get("type") for bloc in blocs] == ["text", "text"]
+        assert "non transmis" in blocs[1]["text"]
+        assert "document://" in blocs[1]["text"]
+
+    def test_un_bloc_image_standard_est_ecarte_aussi(self) -> None:
+        """Forme LangChain v1 : ``{"type": "image", "url": …}``."""
+        sequence = [HumanMessage(content=[{"type": "image", "url": REFERENCE}])]
+
+        resultat = assainir_medias(sequence)
+
+        assert [bloc.get("type") for bloc in resultat[0].content] == ["text"]
+
+    def test_une_image_data_reste_intacte(self) -> None:
+        sequence = [HumanMessage(content=[IMAGE])]
+
+        resultat = assainir_medias(sequence)
+
+        assert resultat[0].content == [IMAGE]
+        assert resultat[0] is sequence[0]
+
+    def test_une_image_http_reste_intacte(self) -> None:
+        distante = {
+            "type": "image_url",
+            "image_url": {"url": "https://exemple.mg/plan.png"},
+        }
+        sequence = [HumanMessage(content=[distante])]
+
+        resultat = assainir_medias(sequence)
+
+        assert resultat[0] is sequence[0]
+
+    def test_un_resultat_d_outil_sans_url_est_intact(self) -> None:
+        sequence = _sequence()
+
+        resultat = assainir_medias(sequence)
+
+        assert all(a is b for a, b in zip(resultat, sequence, strict=True))
+
+    def test_une_image_de_resultat_avec_reference_ne_cree_pas_de_message(self) -> None:
+        """La garde passe avant le déplacement : pas de message utilisateur vide."""
+        sequence = _sequence(
+            [{"type": "text", "text": FICHE}, {"type": "image", "url": REFERENCE}]
+        )
+
+        resultat = deplacer_images_outils(assainir_medias(sequence))
+
+        assert len(resultat) == 3
+        assert not any(
+            isinstance(message, HumanMessage) and isinstance(message.content, list)
+            for message in resultat
+        )
+        assert any(
+            isinstance(bloc, dict) and "non transmis" in str(bloc.get("text", ""))
+            for bloc in resultat[2].content
+        )
+
+    def test_le_middleware_applique_la_garde(self) -> None:
+        request = _Requete([HumanMessage(content=[{"type": "image", "url": REFERENCE}])])
+
+        propre = ImagesOutilsMiddleware._deplacer(request)
+
+        assert [bloc.get("type") for bloc in propre.messages[0].content] == ["text"]
+
+    def test_le_payload_du_fournisseur_ne_porte_plus_d_image_refusee(self) -> None:
+        """La preuve côté requête : la référence part en texte, pas en média."""
+        modele = build_chat_model()
+        sequence = assainir_medias(
+            [
+                HumanMessage(
+                    content=[
+                        {"type": "text", "text": "vois"},
+                        {"type": "image", "url": REFERENCE},
+                    ]
+                )
+            ]
+        )
+
+        charge = modele._get_request_payload(sequence)
+        contenu = charge["messages"][0]["content"]
+
+        assert isinstance(contenu, str)
+        assert "document://" in contenu
+
+
+class _Requete:
+    """Requête de modèle minimale : ``messages`` et ``override`` seulement."""
+
+    def __init__(self, messages: list[Any]) -> None:
+        self.messages = messages
+
+    def override(self, *, messages: list[Any]) -> _Requete:
+        return _Requete(messages)
 
 
 class TestOrdreAvecLAssainissement:

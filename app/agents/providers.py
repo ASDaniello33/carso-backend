@@ -229,6 +229,43 @@ def _contenu_sans_raisonnement(contenu: list[Any]) -> list[Any] | None:
 _CLASSES_NORMALISEES: dict[str, type] = {}
 
 
+def _sans_discriminant(valeur: Any) -> Any:
+    """Copie d'un schéma d'outil sans le mot-clé ``discriminator``.
+
+    Le sous-ensemble JSON Schema du *function calling* ne connaît pas
+    ``discriminator`` (mot-clé de la révision 2020-12) ; Pydantic l'émet pour
+    toute union discriminée (``document_spec.blocs`` de ``generer_document``).
+    Constat du 07/12 : la passerelle répond 400 « Image, video and audio inputs
+    must be http(s) or data: URLs » dès qu'un des outils porte ce mot-clé, alors
+    que le même schéma sans lui passe. Chaque branche garde son ``const`` sur le
+    champ discriminant, donc le contrat lu par le modèle ne change pas.
+    """
+    if isinstance(valeur, dict):
+        return {
+            cle: _sans_discriminant(sous) for cle, sous in valeur.items() if cle != "discriminator"
+        }
+    if isinstance(valeur, list):
+        return [_sans_discriminant(element) for element in valeur]
+    return valeur
+
+
+def _outils_sans_discriminant(payload: dict[str, Any]) -> int:
+    """Retire ``discriminator`` des schémas du payload, rend le nombre d'outils touchés."""
+    outils = payload.get("tools")
+    if not isinstance(outils, list) or not outils:
+        return 0
+    modifies = 0
+    propres: list[Any] = []
+    for outil in outils:
+        propre = _sans_discriminant(outil)
+        if propre != outil:
+            modifies += 1
+        propres.append(propre)
+    if modifies:
+        payload["tools"] = propres
+    return modifies
+
+
 def _classe_contenu_texte(chat_openai: Any) -> type:
     """``ChatOpenAI`` qui retire le raisonnement rejoué sans perdre les images.
 
@@ -257,6 +294,13 @@ def _classe_contenu_texte(chat_openai: Any) -> type:
     class ModeleContenuTexte(RepliModele, base):
         def _get_request_payload(self, input_, *, stop=None, **kwargs):
             payload = super()._get_request_payload(input_, stop=stop, **kwargs)
+            simplifies = _outils_sans_discriminant(payload)
+            if simplifies:
+                _logger_agents.info(
+                    "Schémas d'outils simplifiés pour le fournisseur : clé "
+                    "discriminator retirée (%d outil(s))",
+                    simplifies,
+                )
             messages = payload.get("messages")
             if isinstance(messages, list):
                 for message in messages:

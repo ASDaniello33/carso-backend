@@ -32,12 +32,25 @@ rejouée aux tours suivants tant que l'historique la porte. C'est ce qui rend la
 réponse possible ; la réduction de taille (``app/documents/images.py``, 1 600 px)
 borne le volume, et la troncature d'historique de Deep Agents s'applique comme
 pour le reste.
+
+**Garde de schéma (07/12).** Le fournisseur n'accepte qu'une URL ``http(s)`` ou
+``data:`` pour un média ; une référence interne (``document://<id>``) convertie
+par ``ag-ui-langgraph`` en bloc ``image_url`` serait refusée. Un bloc média dont
+l'URL n'est ni ``http(s)`` ni ``data:`` est donc remplacé par un texte qui nomme
+la référence : aucune requête ne peut plus être refusée pour ce motif, et le
+contenu du document reste lu par la fiche, l'extrait et les outils prévus. Ce
+n'était **pas** la cause du 400 du 07/12 sur le générateur d'offre (voir
+``docs/validation/INC-183-*.md`` : c'était le mot-clé ``discriminator`` d'un
+schéma d'outil) : c'est une garde de contrat, pas un correctif d'incident.
 """
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 from typing import Any
+
+_logger = logging.getLogger(__name__)
 
 try:  # pragma: no cover - dépend de l'extra agents
     from langchain.agents.middleware.types import AgentMiddleware as _AgentMiddleware
@@ -53,6 +66,14 @@ except ImportError:  # pragma: no cover - extra agents absent
 #: Types de blocs qui portent une image dans un contenu multimodal.
 TYPES_IMAGE: frozenset[str] = frozenset({"image_url", "image"})
 
+#: Types de blocs média qui peuvent porter une URL (image, son, vidéo).
+TYPES_MEDIA_URL: frozenset[str] = frozenset(
+    {"image_url", "image", "audio_url", "audio", "video_url", "video"}
+)
+
+#: Schémas d'URL qu'un fournisseur de modèle accepte pour un média.
+SCHEMAS_MEDIA_ACCEPTES: tuple[str, ...] = ("http://", "https://", "data:")
+
 #: Texte de remplacement si un résultat d'outil ne contenait **que** des images
 #: (le ``ToolMessage`` ne doit jamais partir vide).
 TEXTE_SANS_FICHE = "Ce résultat d'outil est une image : voir l'image jointe ci-dessous."
@@ -60,6 +81,86 @@ TEXTE_SANS_FICHE = "Ce résultat d'outil est une image : voir l'image jointe ci-
 
 def _est_image(bloc: Any) -> bool:
     return isinstance(bloc, dict) and bloc.get("type") in TYPES_IMAGE
+
+
+def _url_de_media(bloc: Any) -> str | None:
+    """URL portée par un bloc média, quand il en porte une.
+
+    Trois formes vivent dans l'historique : ``image_url`` en objet
+    (``{"url": …}``) ou en chaîne, et l'URL à la racine du bloc standard
+    LangChain. Un bloc sans URL (``base64``/``data`` seul) rend ``None`` : il
+    n'a rien à garder.
+    """
+    if not isinstance(bloc, dict) or bloc.get("type") not in TYPES_MEDIA_URL:
+        return None
+    porteuse = bloc.get("image_url")
+    if isinstance(porteuse, str):
+        return porteuse or None
+    if isinstance(porteuse, dict):
+        url = porteuse.get("url")
+        return url if isinstance(url, str) and url else None
+    url = bloc.get("url")
+    return url if isinstance(url, str) and url else None
+
+
+def _schema_accepte(url: str) -> bool:
+    return url.lstrip().lower().startswith(SCHEMAS_MEDIA_ACCEPTES)
+
+
+def _schema(url: str) -> str:
+    """Schéma d'une URL, pour le journal : jamais la charge utile."""
+    return url.split(":", 1)[0].strip().lower() if ":" in url else "chemin"
+
+
+def _texte_media_ecarte(bloc: dict[str, Any], url: str) -> str:
+    """Texte qui remplace un média dont l'URL ne peut pas être transmise."""
+    court = url if len(url) <= 120 else url[:117] + "..."
+    return (
+        f"[{bloc.get('type')} non transmis : « {court} » n'est pas une URL "
+        "http(s) ou data: que le fournisseur accepte.]"
+    )
+
+
+def assainir_medias(messages: Sequence[Any]) -> list[Any]:
+    """Séquence où aucun bloc média ne porte d'URL refusée par le fournisseur.
+
+    Une image ne voyage vers le modèle qu'en ``http(s)`` ou en ``data:``. Une
+    référence interne (``document://<id>``), un chemin de fichier ou une URL
+    relative faisaient rejeter la requête **entière** (400 du fournisseur) : le
+    bloc devient un texte qui nomme la référence, la conversation continue, et
+    le contenu du document reste lu par les outils prévus pour lui.
+
+    Returns:
+        Une nouvelle liste ; ses éléments sont **les mêmes objets** que ceux de
+        l'entrée quand aucun média n'est à écarter.
+    """
+    resultat: list[Any] = []
+    modifie = False
+    for message in messages:
+        contenu = getattr(message, "content", None)
+        if not isinstance(contenu, list):
+            resultat.append(message)
+            continue
+        blocs: list[Any] = []
+        ecarte = False
+        for bloc in contenu:
+            url = _url_de_media(bloc)
+            if url is not None and not _schema_accepte(url):
+                _logger.warning(
+                    "Bloc média écarté avant le fournisseur : type=%s, schéma=%s",
+                    bloc.get("type"),
+                    _schema(url),
+                )
+                blocs.append({"type": "text", "text": _texte_media_ecarte(bloc, url)})
+                ecarte = True
+                continue
+            blocs.append(bloc)
+        if ecarte:
+            resultat.append(message.model_copy(update={"content": blocs}))
+            modifie = True
+            continue
+        resultat.append(message)
+    return resultat if modifie else list(messages)
 
 
 def _texte_des_blocs(blocs: Sequence[Any]) -> str:
@@ -151,7 +252,9 @@ class ImagesOutilsMiddleware(_AgentMiddleware):  # type: ignore[misc,valid-type]
         messages = getattr(request, "messages", None)
         if not messages:
             return request
-        propre = deplacer_images_outils(messages)
+        # L'ordre compte : une référence interne retirée d'abord ne produit pas
+        # de message utilisateur orphelin en portant l'image.
+        propre = deplacer_images_outils(assainir_medias(messages))
         if _inchange(messages, propre):
             return request
         return request.override(messages=propre)
@@ -164,8 +267,11 @@ class ImagesOutilsMiddleware(_AgentMiddleware):  # type: ignore[misc,valid-type]
 
 
 __all__ = [
+    "SCHEMAS_MEDIA_ACCEPTES",
     "TEXTE_SANS_FICHE",
     "TYPES_IMAGE",
+    "TYPES_MEDIA_URL",
     "ImagesOutilsMiddleware",
+    "assainir_medias",
     "deplacer_images_outils",
 ]
