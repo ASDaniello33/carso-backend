@@ -379,7 +379,9 @@ def test_une_recherche_web_repetee_ne_repasse_pas_par_le_reseau(
 
     def _route(_request: httpx.Request) -> httpx.Response:
         appels["langsearch"] += 1
-        return httpx.Response(200, text=_reponse_langsearch("https://exemple.org/a"))
+        # L'API répond « rien » : les moteurs prennent le relais, et le cache doit
+        # couvrir **les deux** fournisseurs.
+        return httpx.Response(200, text=_reponse_langsearch())
 
     def _pages(_requete: str, _nb: int) -> list[dict[str, Any]]:
         appels["moteurs"] += 1
@@ -438,15 +440,20 @@ def _route_langsearch(*urls: str) -> Callable[[httpx.Request], httpx.Response]:
     return _route
 
 
-def test_fusion_alternee_et_dedoublonnage(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Les deux sources sont fondues : une adresse vue deux fois reste une entrée."""
-    _moteurs(
-        monkeypatch,
-        resultats=[
-            {"titre": "Moteur A", "url": "https://exemple.org/a", "resume": ""},
-            {"titre": "Moteur C", "url": "https://exemple.org/c", "resume": "Moteur C — extrait"},
-        ],
-    )
+def test_langsearch_qui_repond_ecarte_les_moteurs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """L'API a rendu des résultats : les moteurs publics ne sont pas interrogés.
+
+    Constat du 05/12/2026 : l'appel d'outil atteignait 57 s parce que les cinq
+    moteurs publics étaient interrogés **en plus** de l'API, pour des liens que
+    LangSearch donnait déjà.
+    """
+    appels = {"moteurs": 0}
+
+    def _pages(_requete: str, _nb: int) -> list[dict[str, Any]]:
+        appels["moteurs"] += 1
+        return [{"titre": "Moteur", "url": "https://exemple.org/c", "resume": ""}]
+
+    monkeypatch.setattr("app.tools.moteurs_web.pages", _pages)
     tool = build_web_search_tool(
         identite=IDENTITE,
         policy=POLICY_WEB,
@@ -455,18 +462,14 @@ def test_fusion_alternee_et_dedoublonnage(monkeypatch: pytest.MonkeyPatch) -> No
     )
     sortie = tool.invoke({"requete": "barème formation", "max_results": 5})
 
-    assert sortie["sources_utilisees"] == ["langsearch", "moteurs"]
-    urls = [item["url"] for item in sortie["resultats"]]
-    assert urls == [
-        "https://exemple.org/a",  # meilleur LangSearch, en tête
-        "https://exemple.org/c",  # meilleur moteur public, juste après
+    assert sortie["ok"] is True
+    assert sortie["sources_utilisees"] == ["langsearch"]
+    assert [item["url"] for item in sortie["resultats"]] == [
+        "https://exemple.org/a",
         "https://exemple.org/b",
     ]
-    # La première garde son résumé ; un résumé manquant est complété par l'autre.
-    assert sortie["resultats"][0]["sources"] == ["langsearch", "moteurs"]
-    assert sortie["resultats"][0]["resume"] == "Résumé 0"
-    assert sortie["resultats"][1]["sources"] == ["moteurs"]
-    assert sortie["resultats"][1]["resume"] == "Moteur C — extrait"
+    assert appels["moteurs"] == 0, "l'API a répondu : aucun moteur à interroger"
+    assert sortie["avertissements"] == []
 
 
 def test_moteurs_remplacent_langsearch_sans_cle(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -493,22 +496,25 @@ def test_moteurs_remplacent_langsearch_sans_cle(monkeypatch: pytest.MonkeyPatch)
     assert any("LANGSEARCH_API_KEY" in motif for motif in sortie["avertissements"])
 
 
-def test_langsearch_repond_quand_les_moteurs_refusent(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Un refus des moteurs publics n'emporte pas la réponse de l'API."""
+def test_api_sans_resultat_laisse_la_place_aux_moteurs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """L'API a répondu « rien » (pas une panne) : les moteurs prennent le relais."""
     _moteurs(
         monkeypatch,
-        erreur=ValidationError("Aucun moteur public n'a répondu : bing : HTTP 403"),
+        resultats=[{"titre": "Moteur C", "url": "https://exemple.org/c", "resume": "extrait"}],
     )
     tool = build_web_search_tool(
         identite=IDENTITE,
         policy=POLICY_WEB,
         settings=_settings(),
-        client=_transport(_route_langsearch("https://exemple.org/a")),
+        client=_transport(lambda r: httpx.Response(200, text=_reponse_langsearch())),
     )
     sortie = tool.invoke({"requete": "formation"})
+
     assert sortie["ok"] is True
-    assert sortie["sources_utilisees"] == ["langsearch"]
-    assert any("Moteurs publics indisponibles" in motif for motif in sortie["avertissements"])
+    assert sortie["sources_utilisees"] == ["langsearch", "moteurs"]
+    assert [item["url"] for item in sortie["resultats"]] == ["https://exemple.org/c"]
+    assert sortie["resultats"][0]["sources"] == ["moteurs"]
+    assert sortie["avertissements"] == []
 
 
 def test_aucun_fournisseur_ne_repond_est_un_echec_dit(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -548,14 +554,17 @@ def test_sources_restreintes_aux_moteurs(monkeypatch: pytest.MonkeyPatch) -> Non
 
 
 def test_fraicheur_seulement_pour_langsearch(monkeypatch: pytest.MonkeyPatch) -> None:
-    """« semaine » part à l'API ; les moteurs ne la reçoivent pas — et c'est dit."""
+    """« semaine » part à l'API ; les moteurs, consultés faute de réponse, ne la reçoivent pas."""
     captures: dict[str, Any] = {}
 
     def _route(request: httpx.Request) -> httpx.Response:
         captures["langsearch"] = json.loads(request.content.decode("utf-8"))["freshness"]
-        return httpx.Response(200, text=_reponse_langsearch("https://exemple.org/a"))
+        return httpx.Response(200, text=_reponse_langsearch())
 
-    _moteurs(monkeypatch, resultats=[])
+    _moteurs(
+        monkeypatch,
+        resultats=[{"titre": "Moteur", "url": "https://exemple.org/c", "resume": ""}],
+    )
     tool = build_web_search_tool(
         identite=IDENTITE,
         policy=POLICY_WEB,
@@ -565,19 +574,24 @@ def test_fraicheur_seulement_pour_langsearch(monkeypatch: pytest.MonkeyPatch) ->
     sortie = tool.invoke({"requete": "formation", "freshness": "semaine"})
 
     assert captures["langsearch"] == "oneWeek"
+    assert sortie["sources_utilisees"] == ["langsearch", "moteurs"]
     assert any("moteurs publics" in motif for motif in sortie["avertissements"])
 
 
 def test_fraicheur_en_date_avertit_pour_les_moteurs(monkeypatch: pytest.MonkeyPatch) -> None:
     """Une plage de dates n'est comprise que par l'API : le dire, jamais l'ignorer."""
-    _moteurs(monkeypatch, resultats=[])
+    _moteurs(
+        monkeypatch,
+        resultats=[{"titre": "Moteur", "url": "https://exemple.org/c", "resume": ""}],
+    )
     tool = build_web_search_tool(
         identite=IDENTITE,
         policy=POLICY_WEB,
         settings=_settings(),
-        client=_transport(_route_langsearch("https://exemple.org/a")),
+        client=_transport(lambda r: httpx.Response(200, text=_reponse_langsearch())),
     )
     sortie = tool.invoke({"requete": "formation", "freshness": "2026-01-01"})
+    assert sortie["sources_utilisees"] == ["langsearch", "moteurs"]
     assert any("moteurs publics" in motif for motif in sortie["avertissements"])
 
 

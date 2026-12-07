@@ -45,6 +45,18 @@ def _refuser_options_csv(
         )
 
 
+def _chemin_absolu(chemin: Path) -> str:
+    """Chemin complet du fichier sur l'hôte.
+
+    L'agent doit pouvoir désigner le fichier exact — pour un script, une
+    commande ou un contrôle humain — sans le reconstruire depuis
+    ``document_id`` : il échouait à retrouver l'emplacement réel. Le chemin
+    vient du service (``resolve_within_root``), donc il est déjà confiné au
+    stockage documentaire : l'exposer ne l'ouvre pas au-delà du périmètre.
+    """
+    return str(chemin.resolve())
+
+
 def _lire(ctx: Any, payload: dict[str, Any]) -> dict[str, Any]:
     """Lit un document : métadonnées **et** aperçu borné de son texte.
 
@@ -71,6 +83,7 @@ def _lire(ctx: Any, payload: dict[str, Any]) -> dict[str, Any]:
         "mime_type": document.mime_type,
         "version": document.version,
         "taille_octets": chemin.stat().st_size,
+        "chemin_absolu": _chemin_absolu(chemin),
     }
     if extension not in supported_extensions():
         return {
@@ -216,6 +229,7 @@ def _lire_image(ctx: Any, payload: dict[str, Any]) -> dict[str, Any]:
         "largeur": image.largeur,
         "hauteur": image.hauteur,
         "taille_octets": image.octets,
+        "chemin_absolu": _chemin_absolu(chemin),
         "reduite": image.transformee,
         "vision_activee": vision_activee,
         "message": message,

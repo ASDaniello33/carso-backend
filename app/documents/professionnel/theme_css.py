@@ -117,10 +117,16 @@ table.data tfoot td { font-weight: 700; border-top: 2px solid var(--primary); bo
 table.data .num { text-align: right; font-variant-numeric: tabular-nums; }
 table.data tr { break-inside: avoid; }
 
-/* ===== Chiffres clés ===== */
-table.kpi { width: 100%; border-collapse: separate; border-spacing: 3mm 0; margin: 4mm 0 6mm; }
-table.kpi td { background: var(--soft); border-top: 3px solid var(--accent); padding: 5mm 3mm;
-               text-align: center; vertical-align: top; }
+/* ===== Chiffres clés =====
+   Bandeau, pas de cartes : une règle fine au-dessus, puis chaque chiffre et
+   son libellé séparés par un filet vertical. Un fond coloré par chiffre
+   faisait « bloc de formulaire » et alourdissait chaque page. */
+table.kpi { width: 100%; border-collapse: collapse; margin: 4mm 0 6mm;
+            border-top: 1.4pt solid var(--primary); }
+table.kpi td { padding: 3mm 4mm 1mm 4mm; text-align: left; vertical-align: top;
+               border-left: 1px solid var(--border); }
+table.kpi td:first-child { padding-left: 0; border-left: none; }
+table.kpi td:last-child { padding-right: 0; }
 .kpi-value {
   display: block;
   font-size: 21pt;

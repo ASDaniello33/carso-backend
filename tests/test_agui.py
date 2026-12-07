@@ -212,6 +212,9 @@ def test_catalogue_agui_expose_scenarios_hitl() -> None:
 
 
 import asyncio  # noqa: E402
+import logging  # noqa: E402
+
+import pytest  # noqa: E402
 
 from app.api.agui import StreamingRunError, _code_erreur, _message_erreur  # noqa: E402
 
@@ -285,6 +288,40 @@ def test_exception_en_cours_de_run_devient_run_error() -> None:
     erreur = sortis[-1]
     assert "injoignable" in _message_de(erreur)
     assert "getaddrinfo" not in _message_de(erreur)  # détail technique filtré
+
+
+def test_une_annulation_client_est_journalisee_sans_pile(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Onglet fermé en plein stream : une ligne d'info, sans pile, et l'annulation remonte.
+
+    Constat du 05/12/2026 : chaque déconnexion cliente écrivait un WARNING avec la
+    pile complète de ``RequestResponseCycle.run_asgi``. Le flux n'a plus de
+    lecteur : rien à annoncer (pas de RUN_ERROR), rien à diagnostiquer (pas de
+    pile), et ``CancelledError`` doit continuer sa route pour que la tâche ASGI se
+    termine vraiment.
+    """
+
+    async def _flux(_entree):
+        yield _evenement("RUN_STARTED")
+        raise asyncio.CancelledError("Cancelled via cancel scope")
+
+    pont = StreamingRunError(_InterneFlux(_flux))
+
+    async def _collecter() -> list:
+        return [e async for e in pont.run({})]
+
+    with caplog.at_level(logging.INFO, logger="app.api.agui"):
+        with pytest.raises(asyncio.CancelledError):
+            asyncio.run(_collecter())
+
+    lignes = [r for r in caplog.records if r.name == "app.api.agui"]
+    assert lignes, "l'annulation doit laisser une trace"
+    derniere = lignes[-1]
+    assert derniere.levelno == logging.INFO
+    assert derniere.exc_info is None, "une déconnexion cliente n'a pas de pile à montrer"
+    assert "par le client" in derniere.getMessage()
+    assert "CancelledError" in derniere.getMessage()
 
 
 def test_erreur_metier_passe_telle_quelle() -> None:

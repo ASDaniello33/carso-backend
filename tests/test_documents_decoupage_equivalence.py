@@ -103,9 +103,14 @@ def test_les_29_outils_sont_tous_construits(service: DocumentService) -> None:
     27 depuis le 15/11 : ``obtenir_structure_modele`` et
     ``obtenir_structure_document`` sont fusionnés en ``obtenir_structure``
     (une cible modèle, une cible copie) — même geste, un seul outil.
+
+    25 depuis le 28/11 : ``generer_image`` et ``composer_image`` sont remplacés
+    par ``generer_affiche`` (HTML+CSS+SVG rendu par ``blitz_py``) ;
+    ``generer_image_svg`` a pris le même nom. Trois voies pour un seul geste
+    devenaient un choix au hasard, comme ``read_document`` en son temps.
     """
     outils = _tools(service)
-    assert len(outils) == 27
+    assert len(outils) == 25
     assert "obtenir_structure" in outils
     assert "obtenir_structure_modele" not in outils
     assert "obtenir_structure_document" not in outils
@@ -113,13 +118,12 @@ def test_les_29_outils_sont_tous_construits(service: DocumentService) -> None:
         "generer_document",
         "generer_document_professionnel",
         "lire_document",
-        "lire_document",
         "analyze_document_reference",
         "valider_document",
         "chercher_dans_document",
         "lire_element_document",
         "lister_modeles_documents",
-        "generer_image",
+        "generer_affiche",
     }
     assert attendus <= set(outils)
 

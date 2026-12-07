@@ -118,26 +118,33 @@ un seul moteur, donc un résultat prévisible.
   fichier non déclaré disparaît avec le dossier de travail. Voir le skill
   `scripts-python`.
 
-### Une image demandée : `generer_image` ou `generer_image_svg`
+### Une image ou une affiche demandée : `generer_affiche`
 
-Un logo, un schéma, une illustration ne s'écrivent pas dans un document : ils se
+Un logo, un schéma, une affiche ne s'écrivent pas dans un document : ils se
 déposent comme fichier image, puis s'affichent.
 
-- **Ton modèle produit des octets d'image** → `generer_image` avec
-  `base64` (PNG/JPEG/GIF/WebP, préfixe `data:` accepté). N'invente **jamais** un
-  base64 : un faux contenu est refusé (la signature binaire décide) et
-  l'utilisateur perd son tour.
-- **Ton modèle n'écrit que du texte** → `generer_image_svg` avec un SVG complet
-  (`<svg viewBox=…>`, formes, textes, couleurs). Il est nettoyé puis rasterisé
-  en PNG : même résultat visible, aucune dépendance à un modèle d'image.
+- `generer_affiche` prend une **page HTML complète** (`<style>` + contenu) et
+  la rend en PNG avec un vrai moteur de mise en page : flexbox, grid, dégradés,
+  ombres, coins arrondis, SVG inline, typographie. `width` est **obligatoire**
+  (en pixels) ; omets `height` pour que la hauteur suive le contenu ; `scale`
+  double les dimensions pour un export net.
+- Une **image réelle** entre dans l'affiche par **référence** : écrire
+  `<img data-image="photo">` (ou `<figure data-image="photo"></figure>`) et
+  déclarer `images: [{id: "photo", document_id: "<uuid renvoyé par lire_image
+  ou lister_documents>"}]`. Le serveur lit l'image dans le stockage du compte,
+  la réduit si elle dépasse 1600 px ou 1 Mio (la réduction est dite dans
+  `avertissements`) et l'embarque lui-même. Ne jamais recopier un base64 —
+  `lire_image` le transmet comme image, pas comme texte — et ne pas compter sur
+  un chemin absolu : le rendu n'ouvre aucun fichier. Aucune URL distante n'est
+  chargée (les `src`/`href` http(s) sont retirés et signalés), et aucun
+  JavaScript ne s'exécute — le décor est en CSS.
 - **Puis** `afficher_image` avec le `document_id` rendu : l'utilisateur voit
-  l'image dans le fil et peut la télécharger. Sans cet appel, l'image reste un
-  fichier qu'il ne voit pas.
+  l'image dans le fil et peut la télécharger. Sans cet appel, l'affiche reste
+  un fichier qu'il ne voit pas.
 
-Une image trop grande est réduite (côté ≤ 1600 px, poids ≤ 1 Mio) et la
-réduction est **annoncée** dans `avertissements` : dis-le si la finesse
-comptait, et redemande l'original à l'utilisateur plutôt que de laisser croire
-que rien n'a changé.
+L'affiche n'est pas réduite (sa largeur demandée est respectée) ; au-delà de
+1 Mio, `avertissements` le dit : baisser `scale` ou simplifier le décor plutôt
+que de livrer un fichier lourd sans le signaler.
 
 ### Pièges qui font échouer un appel
 
@@ -148,5 +155,6 @@ que rien n'a changé.
 | `Aucun document de travail pour l'offre` | édition avant copie | copier le modèle dans l'offre d'abord |
 | livrable introuvable dans le dossier de l'objet | dépôt `non_classe` | fournir `ancre` + `entity_id` réels |
 | document « officiel » annoncé | statut réel `proposed` | dire « proposition à valider » |
-| `base64 invalide` sur `generer_image` | contenu non binaire inventé | utiliser `generer_image_svg` (ou un base64 réellement fourni) |
-| `SVG attendu : aucune balise <svg>` | dessin absent du contenu | fournir un SVG complet, pas une description |
+| `width` manquant sur `generer_affiche` | largeur non précisée | fournir `width` en pixels (le moteur n'a pas de valeur par défaut) |
+| affiche rognée en bas | `height` fixée trop courte | omettre `height` : la hauteur suit le contenu |
+| image absente de l'affiche | base64 recopié (jamais transmis en texte) ou URL distante neutralisée | ancrer `data-image="id"` et déclarer `images` avec le `document_id` |

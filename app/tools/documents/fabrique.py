@@ -8,7 +8,7 @@ handlers vivent dans un module par famille :
 - ``redaction`` : generer, corriger, valider, rendre ;
 - ``cycle_vie`` : analyser une reference, importer un tableau, renommer, supprimer ;
 - ``modeles`` : inventorier, copier et remplir les modeles d'organisation ;
-- ``image`` : generer et controler une image ou une composition ;
+- ``image`` : rendre une affiche (HTML+CSS+SVG) et controler un SVG ;
 - ``brouillon`` : redaction progressive et finalisation.
 
 Chaque handler recoit le contexte en premier argument ; la fabrique le lie par
@@ -51,16 +51,10 @@ from app.tools.documents.image import (
     _bloquants as _bloquants,
 )
 from app.tools.documents.image import (
-    _composer_image as _composer_image,
-)
-from app.tools.documents.image import (
     _diagnostics_svg as _diagnostics_svg,
 )
 from app.tools.documents.image import (
-    _generer_image as _generer_image,
-)
-from app.tools.documents.image import (
-    _generer_image_svg as _generer_image_svg,
+    _generer_affiche as _generer_affiche,
 )
 from app.tools.documents.image import (
     _nom_image as _nom_image,
@@ -96,6 +90,9 @@ from app.tools.documents.modeles import (
     _lister_modeles as _lister_modeles,
 )
 from app.tools.documents.modeles import (
+    _obtenir_structure as _obtenir_structure,
+)
+from app.tools.documents.modeles import (
     _remplacer_element as _remplacer_element,
 )
 from app.tools.documents.modeles import (
@@ -103,9 +100,6 @@ from app.tools.documents.modeles import (
 )
 from app.tools.documents.modeles import (
     _revenir_version as _revenir_version,
-)
-from app.tools.documents.modeles import (
-    _obtenir_structure as _obtenir_structure,
 )
 from app.tools.documents.redaction import (
     _corriger as _corriger,
@@ -148,14 +142,12 @@ from app.tools.documents.redaction import (
 )
 from app.tools.documents.schemas import (
     ChercherDocumentInput,
-    ComposerImageInput,
     CopierModeleDocumentInput,
     CorrigerDocumentInput,
+    GenererAfficheInput,
     GenererDocumentHtmlInput,
     GenererDocumentInput,
     GenererDocumentProfessionnelInput,
-    GenererImageInput,
-    GenererImageSvgInput,
     ImporterTableauInput,
     InspecterDocumentInput,
     LireDocumentInput,
@@ -414,7 +406,10 @@ def build_document_tools(
                 "lire_element_document avec hit['relire'] ; read_document_range "
                 "pour une plage de lignes. ``separateur``/``encodage``/"
                 "``max_lignes`` n'agissent que sur un CSV et sont REFUSÉS sur un "
-                "autre format. Lecture seule, aucun chemin disque."
+                "autre format. Lecture seule. Le retour porte "
+                "``chemin_absolu`` : le chemin COMPLET du fichier sur "
+                "l'hôte (à réutiliser tel quel dans un script ou une "
+                "commande, sans le reconstruire)."
             ),
             handler=partial(_lire, ctx),
             input_schema=LireDocumentInput,
@@ -434,7 +429,9 @@ def build_document_tools(
                 "flou : dis qu'il l'est). L'outil reste actif même quand la "
                 "vision du modèle est désactivée : ``vision_activee`` dit alors "
                 "la vérité, et tu ne décris pas une image que tu ne vois pas. "
-                "Lecture seule, aucun chemin disque."
+                "Lecture seule. Le retour porte ``chemin_absolu`` : le "
+                "chemin COMPLET du fichier sur l'hôte (à réutiliser tel "
+                "quel, sans le reconstruire)."
             ),
             handler=partial(_lire_image, ctx),
             input_schema=LireImageInput,
@@ -684,59 +681,35 @@ def build_document_tools(
             tags=("documents", "modele", "lecture"),
         ),
         TypedTool(
-            name="generer_image",
+            name="generer_affiche",
             description=(
-                "Dépose une IMAGE RÉELLE produite par le modèle : son contenu "
-                "arrive en base64 (PNG, JPEG, GIF ou WebP, avec ou sans préfixe "
-                "data:image/...;base64,). Le serveur reconnaît le format à la "
-                "signature binaire, réduit l'image aux bornes d'insertion (côté "
-                "≤ 1600 px, poids ≤ 1 Mio) et le dit dans `avertissements` ; une "
-                "image animée n'est jamais aplatie. Le fichier est déposé comme "
-                "PROPOSITION (validation humaine obligatoire) et le retour donne "
-                "`document_id`, dimensions, format et poids. NE JAMAIS inventer "
-                "un base64 : si ton modèle n'émet pas d'octets d'image, appelle "
-                "`generer_image_svg`. Pour que l'utilisateur la voie et la "
-                "télécharge, appeler ensuite `afficher_image`."
+                "Génère une AFFICHE en PNG depuis du HTML + CSS + SVG : écris une "
+                "vraie page (styles en <style>, flexbox/grid, dégradés, ombres, "
+                "SVG inline, images réelles en data URI) et le moteur la rend "
+                "fidèlement, sans navigateur ni JavaScript. C'est l'outil des "
+                "visuels soignés : affiche, bannière, couverture, infographie, "
+                "mise en page complexe. `width` est OBLIGATOIRE (largeur en "
+                "pixels) ; OMETTRE `height` pour que la hauteur suive le contenu "
+                "(sinon le cadre rogne) ; `scale` pour un export haute densité "
+                "(2.0 = dimensions doublées). Aucune ressource distante n'est "
+                "chargée. IMAGE RÉELLE : ancrer `<img data-image=\"id\">` (ou "
+                "`<figure data-image=\"id\"></figure>`) dans le html et déclarer "
+                "la même entrée dans `images` avec son `document_id` (renvoyé "
+                "par lire_image / lister_documents) ou son chemin logique — le "
+                "serveur résout l'image, la réduit si besoin et l'embarque ; ne "
+                "jamais recopier de base64 (lire_image le transmet comme "
+                "image, pas comme texte) ni de chemin absolu, et aucune URL "
+                "http(s) n'est chargée (src/href distants retirés et "
+                "signalés). Le PNG est déposé en "
+                "PROPOSITION avec `document_id`, dimensions et "
+                "`avertissements` (script retiré, ressource neutralisée, poids). "
+                "Appeler ensuite `afficher_image` pour la montrer. "
+                "N'invente aucun texte ni chiffre : ce qui figure sur l'affiche "
+                "vient de la demande ou des données consultées."
             ),
-            handler=partial(_generer_image, ctx),
-            input_schema=GenererImageInput,
-            tags=("documents", "generation", "image"),
-        ),
-        TypedTool(
-            name="generer_image_svg",
-            description=(
-                "Dessine une image en SVG puis la dépose en PNG : le chemin des "
-                "modèles qui n'émettent que du texte. Fournir un SVG complet "
-                "(`<svg viewBox=...>` avec formes, textes, dégradés) ; il est "
-                "nettoyé (aucun script, aucun `href` distant, `style` filtré), "
-                "rasterisé en PNG, réduit aux bornes d'insertion et déposé comme "
-                "PROPOSITION. Le retour donne `document_id`, dimensions, poids et "
-                "`avertissements` (rasterisation, réduction éventuelle). Pour que "
-                "l'utilisateur la voie et la télécharge, appeler ensuite "
-                "`afficher_image`. Une image à partir d'octets réels se dépose "
-                "avec `generer_image`."
-            ),
-            handler=partial(_generer_image_svg, ctx),
-            input_schema=GenererImageSvgInput,
-            tags=("documents", "generation", "image"),
-        ),
-        TypedTool(
-            name="composer_image",
-            description=(
-                "VOIE RECOMMANDÉE pour une image CARSO : tu fournis le CONTENU "
-                "(surtitre, titre, sous-titre, points, pied) et le serveur compose "
-                "le visuel — marges, hiérarchie typographique, palette contrastée, "
-                "gabarit 1:1 (`carte`), 16:9 (`banniere`), bandeau ou A4 "
-                "(`affiche`). Aucun balisage à écrire : le résultat est propre et "
-                "reproductible. L'image est déposée en PROPOSITION (validation "
-                "humaine) et le retour donne `document_id`, dimensions et "
-                "`diagnostics` (défauts mesurés). Appeler ensuite `afficher_image`. "
-                "N'invente aucun texte : ce qui doit figurer sur l'image vient de "
-                "la demande ou des données consultées."
-            ),
-            handler=partial(_composer_image, ctx),
-            input_schema=ComposerImageInput,
-            tags=("documents", "generation", "image"),
+            handler=partial(_generer_affiche, ctx),
+            input_schema=GenererAfficheInput,
+            tags=("documents", "generation", "image", "affiche"),
         ),
         TypedTool(
             name="verifier_image_svg",
@@ -747,7 +720,8 @@ def build_document_tools(
                 "`palette_trop_riche`, `fond_transparent` — avec un niveau "
                 "(`bloquant` / `avertissement` / `conseil`) et un correctif. "
                 "RIEN n'est déposé : c'est la boucle de correction d'un SVG écrit "
-                "à la main (corriger → revérifier → `generer_image_svg`). Un "
+                "à la main, avant de l'intégrer dans une affiche "
+                "(`generer_affiche`). Un "
                 "`pret_a_deposer: false` interdit d'afficher l'image en l'état."
             ),
             handler=partial(_verifier_image_svg, ctx),

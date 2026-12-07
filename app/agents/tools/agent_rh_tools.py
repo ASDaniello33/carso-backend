@@ -139,9 +139,7 @@ NOMS_TOOLS: tuple[str, ...] = (
     "generer_document_html",
     # Image (INC-135) : organigramme ou figure fournie en base64, sinon en SVG
     # rasterisé ; affichée et téléchargeable par ``afficher_image``.
-    "generer_image",
-    "generer_image_svg",
-    "composer_image",
+    "generer_affiche",
     "verifier_image_svg",
     # Un modèle de document existant se lit (structure, plan) avant d'être
     # repris : la chaîne « copier le modèle dans une offre » appartient au

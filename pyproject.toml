@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "carso-backend"
 version = "0.1.0"
-description = "CARSO AI — système de gestion intelligent multi-agent (backend)"
+description = "CARSO AI système de gestion intelligent multi-agent (backend)"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115",
@@ -15,7 +15,6 @@ dependencies = [
     "sqlalchemy>=2.0.30",
     "alembic>=1.13",
     "psycopg[binary]>=3.2",
-    # Requis par FastAPI pour les uploads multipart (instruction/06 §5).
     "python-multipart>=0.0.9",
     "httpx>=0.28.1",
     "ag-ui-langgraph>=0.0.45",
@@ -23,24 +22,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Phase 4 (instruction/11) — extraction documentaire. Librairies pures Python :
-# aucune dépendance système, pas d'OCR. Absentes => échec explicite au runtime
-# (jamais de texte extrait vide silencieux).
 documents = [
     "pypdf>=4.2",
-    # Inspection PDF avancée (typographie, tableaux, zones d'en-tête/pied) et
-    # lecture d'un PDF de référence (app.documents.inspection / reference).
-    # Absent, l'inspection dégrade sur pypdf seul et le signale ; les tests
-    # documentaires exercent la voie complète, d'où la déclaration ici et
-    # dans l'extra 'dev'.
     "pdfplumber>=0.11",
     "python-docx>=1.1",
     "openpyxl>=3.1",
-    # Génération PDF (Lot L0, app.documents.generation). Pur Python, aucune
-    # dépendance système. Absent => GenerationError explicite au runtime.
     "fpdf2>=2.7",
-    # Conversion HTML+CSS → DOCX (tool prioritaire generer_document_html,
-    # app.documents.html_to_docx). Pillow/requests (images) sont facultatifs.
     "beautifulsoup4>=4.10",
 ]
 
@@ -81,6 +68,11 @@ documents_pro = [
     "pypdf>=4.2",
     "pillow>=10.0",
     "resvg-py>=0.5",
+    # Affiche (tool ``generer_affiche``) : moteur de rendu HTML+CSS+SVG natif
+    # (``blitz-py``, wheel par plateforme, aucune dépendance système, aucun
+    # navigateur, aucun accès réseau). Absent, le tool échoue avec un message
+    # explicite ; les autres rendus documentaires restent disponibles.
+    "blitz-py>=0.7",
     # Deck PowerPoint natif (format 'pptx' du tool) : la mise en page, les
     # tableaux et les images sont de vrais objets PowerPoint, pas un PDF
     # renommé. Pur Python (lxml), aucune dépendance système.
@@ -181,6 +173,8 @@ dev = [
     "playwright>=1.45",
     "pillow>=10.0",
     "fpdf2>=2.7",
+    # Les tests d'affiche mesurent le PNG réellement rendu (pixels, dimensions).
+    "blitz-py>=0.7",
     # Le deck PPTX est relu dans les tests (formes, textes, notes).
     "python-pptx>=1.0",
     # Les tests d'agents construisent un vrai graphe Deep Agents avec un modèle

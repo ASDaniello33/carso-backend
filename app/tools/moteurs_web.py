@@ -6,11 +6,15 @@ la requête qui est refusée, c'est l'**empreinte** du client : un TLS de
 bibliothèque HTTP ordinaire suffit à faire écarter une adresse de datacenter.
 ``curl_cffi`` reproduit celle de Chrome, ce qui ramène la page de résultats.
 
-Les moteurs sont interrogés **un par un**, dans l'ordre de ``_MOTEURS`` : un
-moteur qui bloque n'emporte ni les résultats déjà obtenus ni la recherche — le
-suivant prend le relais, et l'échec est conservé pour être dit. Si **aucun** ne
-répond, l'erreur nomme chaque cause ; une liste vide signifie au contraire que
-les moteurs ont répondu sans rien trouver — les deux ne se confondent jamais.
+Les moteurs sont interrogés **en parallèle**, sous une **échéance globale**
+(``_ECHEANCE``) : cinq moteurs séquentiels à 12 s portaient un appel d'outil à
+57 s (mesuré le 05/12/2026), et la recherche survivait une trentaine de secondes
+à l'annulation du run. Un moteur qui bloque n'emporte ni les résultats des
+autres ni la recherche : le premier moteur, **dans l'ordre de préférence**
+``_MOTEURS``, qui a répondu l'emporte, et chaque échec est conservé pour être dit.
+Si **aucun** ne répond, l'erreur nomme chaque cause ; une liste vide signifie au
+contraire que les moteurs ont répondu sans rien trouver — les deux ne se
+confondent jamais.
 
 Deux usages, une seule implémentation du HTTP :
 
@@ -30,6 +34,7 @@ from __future__ import annotations
 import base64
 import json
 from collections.abc import Callable, Iterable
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
@@ -37,9 +42,13 @@ from app.core.errors import ValidationError
 
 __all__ = ["MOTEURS", "pages", "videos"]
 
-#: Délai par moteur. Un moteur lent ne doit pas consommer la patience du run
-#: AG-UI : le suivant prend le relais.
-_DELAI = 12
+#: Délai par moteur. Les moteurs partant ensemble, il borne **un** moteur, pas
+#: la recherche : un moteur muet ne retient pas les autres.
+_DELAI = 10
+#: Échéance **globale** de la phase « moteurs publics » : la réponse doit tenir
+#: dans ce délai, quel que soit le nombre de moteurs muets. Sans elle, cinq
+#: moteurs séquentiels à 12 s portaient un appel d'outil à 57 s (05/12/2026).
+_ECHEANCE = 12
 #: Résultats francophones : CARSO travaille en français (Maroc, France).
 _REGION = "fr-fr"
 
@@ -298,42 +307,61 @@ MOTEURS: tuple[str, ...] = tuple(nom for nom, _ in _MOTEURS)
 def pages(requete: str, nb: int) -> list[dict[str, Any]]:
     """Résultats web d'un moteur public — ``[{"titre", "url", "resume"}]``.
 
-    Les moteurs sont essayés dans l'ordre : le premier qui rend des résultats
-    gagne. Un moteur muet n'arrête pas la recherche ; si **aucun** n'a répondu,
-    l'erreur nomme chaque cause. Une liste vide, elle, veut dire « les moteurs
-    ont répondu, rien ne correspond ».
+    Les moteurs partent **tous en même temps**, et la phase entière tient dans
+    ``_ECHEANCE`` : le premier moteur qui a répondu **dans l'ordre de préférence**
+    ``_MOTEURS`` l'emporte (Bing avant Yahoo, etc.). Un moteur muet n'arrête pas la
+    recherche ; si **aucun** n'a répondu, l'erreur nomme chaque cause. Une liste
+    vide, elle, veut dire « les moteurs ont répondu, rien ne correspond ».
 
     Raises:
         ValidationError: aucun moteur n'a répondu, ou ``curl_cffi`` est absent.
     """
     session = _session()
     repondu = False
+    premiers: list[dict[str, Any]] = []
     refus: list[str] = []
+    groupe: ThreadPoolExecutor = ThreadPoolExecutor(
+        max_workers=len(_MOTEURS), thread_name_prefix="moteur-web"
+    )
     try:
-        for nom, moteur in _MOTEURS:
-            try:
-                resultats = moteur(session, requete, nb)
-            except _Muet as erreur:
-                refus.append(f"{nom} : {erreur}")
+        taches: dict[Future[list[dict[str, Any]]], str] = {
+            groupe.submit(moteur, session, requete, nb): nom for nom, moteur in _MOTEURS
+        }
+        finies, _restantes = wait(set(taches), timeout=_ECHEANCE)
+        # Parcours dans l'ordre de préférence : le résultat rendu ne dépend pas de
+        # l'ordre d'arrivée des réponses, seulement de ``_MOTEURS``.
+        for tache, nom in taches.items():
+            if tache not in finies:
+                refus.append(f"{nom} : aucune réponse en {_ECHEANCE} s")
                 continue
-            except ValidationError:
+            erreur = tache.exception()
+            if isinstance(erreur, ValidationError):
                 # Un refus **métier** (paquet d'analyse absent) vaut pour tous les
                 # moteurs : le répéter cinq fois n'apprendrait rien à l'agent.
-                raise
-            except Exception as erreur:  # noqa: BLE001 - HTML tiers imprévisible
+                raise erreur
+            if isinstance(erreur, _Muet):
+                refus.append(f"{nom} : {erreur}")
+                continue
+            if erreur is not None:
                 # Une page inattendue peut casser une sélection CSS : c'est un
                 # moteur inutilisable **pour cette requête**, pas une panne du
-                # serveur — le suivant prend le relais, et le constat est nommé.
+                # serveur — le constat est nommé, le suivant fait foi.
                 refus.append(f"{nom} : {type(erreur).__name__}")
                 continue
             repondu = True
-            if resultats:
-                return resultats
+            resultats = tache.result()
+            if resultats and not premiers:
+                premiers = resultats
     finally:
+        # Un moteur encore en vol à l'échéance ne retarde pas l'appelant : son
+        # échec est déjà constaté, et son délai propre finit par le couper.
+        groupe.shutdown(wait=False, cancel_futures=True)
         fermer = getattr(session, "close", None)
         if callable(fermer):
             fermer()
 
+    if premiers:
+        return premiers
     if not repondu:
         msg = (
             "Aucun moteur public n'a répondu : la recherche web externe est "

@@ -191,7 +191,11 @@ def _source_image_embarquee(octets: bytes, designation: str) -> str:
 
 
 def _injecter_images(
-    ctx: Any, corps: str, entrees: Any
+    ctx: Any,
+    corps: str,
+    entrees: Any,
+    *,
+    reduire_images: bool = False,
 ) -> tuple[str, list[str]]:
     """Remplace les ancres ``data-image`` du HTML par l'image embarquée.
 
@@ -205,11 +209,23 @@ def _injecter_images(
     l'appel : un livrable ne sort jamais avec un cadre vide à la place d'une
     image demandée.
 
+    Args:
+        ctx: Contexte d'outil (service documentaire et périmètre).
+        corps: HTML portant les ancres ``data-image``.
+        entrees: Déclarations ``images`` (``document_id`` ou ``chemin``).
+        reduire_images: réduit chaque image aux bornes d'insertion **avant**
+            de l'embarquer. Nécessaire pour une affiche : la totalité du HTML
+            part au moteur de rendu, une photo de 4000 px y pèserait des
+            mégaoctets de base64. La réduction est annoncée dans les
+            avertissements (jamais silencieuse).
+
     Returns:
         Le corps HTML avec les images intégrées et les avertissements (une
         image déclarée sans ancre n'est pas insérée silencieusement).
     """
     from bs4 import BeautifulSoup
+
+    from app.documents.images_inline import reduire
 
     declarations: dict[str, dict[str, Any]] = {}
     for brute in entrees or []:
@@ -224,6 +240,7 @@ def _injecter_images(
 
     soup = BeautifulSoup(corps or "", "html.parser")
     utilisees: set[str] = set()
+    reductions: list[str] = []
     for balise in soup.find_all(attrs={"data-image": True}):
         identifiant = str(balise.get("data-image") or "").strip()
         del balise["data-image"]
@@ -235,6 +252,13 @@ def _injecter_images(
                 details={"id": identifiant, "ids": sorted(declarations)},
             )
         octets, designation = _octets_image_reference(ctx, entree)
+        if reduire_images:
+            # Une photo de 4000 px pèserait des mégaoctets de base64 dans la
+            # page ; la réduction est bornée par ``images_inline`` et dite.
+            reduction = reduire(octets)
+            if reduction.modifiee:
+                reductions.append(reduction.phrase(designation))
+            octets = reduction.octets
         source = _source_image_embarquee(octets, designation)
         legende = str(entree.get("legende") or "").strip()
         if balise.name == "figure":
@@ -251,7 +275,7 @@ def _injecter_images(
                 balise["alt"] = legende
         utilisees.add(identifiant)
 
-    avertissements: list[str] = []
+    avertissements: list[str] = list(reductions)
     sans_ancre = sorted(set(declarations) - utilisees)
     if sans_ancre:
         avertissements.append(

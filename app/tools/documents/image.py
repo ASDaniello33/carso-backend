@@ -1,8 +1,8 @@
 """Production et contrôle d'images.
 
-Handlers qui génèrent une image bitmap ou SVG, composent une figure et
-contrôlent un SVG avant dépôt. Les helpers de diagnostic restent ici :
-ils ne servent qu'à ces handlers.
+Handlers qui rendent une **affiche** (HTML + CSS + SVG) en PNG et qui contrôlent
+un SVG avant dépôt. Les helpers de diagnostic restent ici : ils ne servent qu'à
+ces handlers.
 
 Extrait de ``build_document_tools`` sans modification de contenu.
 """
@@ -12,96 +12,47 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from app.core.errors import ValidationError
 
+def _generer_affiche(ctx: Any, payload: dict[str, Any]) -> dict[str, Any]:
+    """Rend le HTML fourni en PNG (``blitz_py``) et le dépose.
 
-def _generer_image(ctx: Any, payload: dict[str, Any]) -> dict[str, Any]:
-    """Dépose une image **réelle** fournie en base64 (INC-135)."""
+    Les images du stockage entrent par **référence** (``data-image`` + le
+    paramètre ``images``) : ``lire_image`` ne livre jamais de base64 en texte,
+    et le rendu n'ouvre aucun fichier. Le serveur résout donc l'image dans le
+    périmètre du compte, la réduit et l'embarque (contrat d'INC-177).
+    """
     ctx.policy.require(ctx.identite.agent_id, "document_propose")
-    from app.documents.image_generee import depuis_base64
+    from app.documents.affiche import depuis_html
+    from app.tools.documents.redaction import _injecter_images
 
+    html, avertissements_images = _injecter_images(
+        ctx, payload["html"], payload.get("images"), reduire_images=True
+    )
     etiquette = _designation_image(payload)
-    image = depuis_base64(payload["base64"], designation=etiquette)
-    extension = f".{image.extension}"
+    hauteur = payload.get("height")
+    affiche = depuis_html(
+        html,
+        width=int(payload["width"]),
+        height=None if hauteur is None else int(hauteur),
+        scale=float(payload.get("scale") or 1.0),
+        designation=etiquette,
+    )
+    extension = f".{affiche.extension}"
+    # HTML et images sont des contenus, pas des métadonnées de la fiche.
+    contenus = {"html", "images"}
+    metadonnees = {cle: valeur for cle, valeur in payload.items() if cle not in contenus}
     depot = ctx.deposer(
-        image.octets,
+        affiche.octets,
         {
-            **payload,
+            **metadonnees,
             "nom_fichier": _nom_image(ctx, payload["nom_fichier"], extension),
         },
         extension,
     )
-    return _sortie_image(ctx, depot, image, etiquette=etiquette)
-
-
-def _generer_image_svg(ctx: Any, payload: dict[str, Any]) -> dict[str, Any]:
-    """Rasterise un SVG d'agent en PNG, le contrôle et le dépose (INC-135/136)."""
-    ctx.policy.require(ctx.identite.agent_id, "document_propose")
-    from app.documents.image_generee import depuis_svg
-
-    etiquette = _designation_image(payload)
-    image = depuis_svg(payload["svg"], designation=etiquette)
-    diagnostics = _diagnostics_svg(ctx, image)
-    extension = f".{image.extension}"
-    depot = ctx.deposer(
-        image.octets,
-        {
-            **payload,
-            "nom_fichier": _nom_image(ctx, payload["nom_fichier"], extension),
-        },
-        extension,
-    )
-    sortie = _sortie_image(ctx, depot, image, etiquette=etiquette)
-    sortie["diagnostics"] = diagnostics
-    sortie["pret_a_afficher"] = not _bloquants(ctx, diagnostics)
-    if not sortie["pret_a_afficher"]:
-        sortie["message"] = (
-            f"{len(_bloquants(ctx, diagnostics))} défaut(s) de design bloquant(s) : "
-            "corriger le SVG, le recontrôler avec verifier_image_svg, puis "
-            "régénérer une version — et seulement ensuite l'afficher. "
-            + str(sortie.get("message", ""))
-        )
-    return sortie
-
-
-def _composer_image(ctx: Any, payload: dict[str, Any]) -> dict[str, Any]:
-    """Compose, contrôle et dépose une image depuis un contenu (INC-136)."""
-    ctx.policy.require(ctx.identite.agent_id, "document_propose")
-    from app.documents.composition_image import CompositionRefusee, composer_svg
-    from app.documents.image_generee import depuis_svg
-
-    etiquette = _designation_image(payload)
-    try:
-        svg = composer_svg(
-            titre=payload["titre"],
-            sous_titre=payload.get("sous_titre"),
-            surtitre=payload.get("surtitre"),
-            points=payload.get("points"),
-            pied=payload.get("pied"),
-            gabarit_nom=payload.get("gabarit"),
-            palette_nom=payload.get("palette"),
-        )
-    except CompositionRefusee as erreur:
-        # Erreur de contenu, pas panne : le modèle corrige son appel au tour
-        # suivant (même contrat que les autres refus de génération).
-        raise ValidationError(str(erreur)) from erreur
-    # Échelle 1 : la composition est déjà en pixels finaux (le × 2 de la
-    # rasterisation la ferait réduire ensuite, pour rien).
-    image = depuis_svg(svg, designation=etiquette, echelle=1.0)
-    diagnostics = _diagnostics_svg(ctx, image)
-    extension = f".{image.extension}"
-    depot = ctx.deposer(
-        image.octets,
-        {
-            **payload,
-            "nom_fichier": _nom_image(ctx, payload["nom_fichier"], extension),
-        },
-        extension,
-    )
-    sortie = _sortie_image(ctx, depot, image, etiquette=etiquette)
-    sortie["gabarit"] = payload.get("gabarit") or "carte"
-    sortie["palette"] = payload.get("palette") or "carso"
-    sortie["diagnostics"] = diagnostics
+    sortie = _sortie_image(ctx, depot, affiche, etiquette=etiquette)
+    sortie["avertissements"] = [*avertissements_images, *sortie["avertissements"]]
+    if payload.get("images"):
+        sortie["images"] = len(payload["images"])
     return sortie
 
 
@@ -128,13 +79,13 @@ def _verifier_image_svg(ctx: Any, payload: dict[str, Any]) -> dict[str, Any]:
     elif diagnostics:
         sortie["message"] = (
             "Aucun défaut bloquant. Les avertissements restants sont à "
-            "corriger si possible. Rien n'a été déposé : appeler "
-            "generer_image_svg quand le rendu convient."
+            "corriger si possible. Rien n'a été déposé : reprendre le SVG "
+            "corrigé dans l'affiche."
         )
     else:
         sortie["message"] = (
-            "Aucun défaut mesurable : le SVG peut être déposé avec "
-            "generer_image_svg, puis affiché."
+            "Aucun défaut mesurable : le SVG peut être intégré dans l'affiche "
+            "(`generer_affiche`), puis affiché."
         )
     return sortie
 
@@ -142,16 +93,26 @@ def _verifier_image_svg(ctx: Any, payload: dict[str, Any]) -> dict[str, Any]:
 def _nom_image(ctx: Any, nom: str, extension: str) -> str:
     """Nom du fichier image : l'extension **réelle** remplace celle annoncée.
 
-    Un ``logo.svg`` fourni à ``generer_image_svg`` devient ``logo.png`` — le
-    dépôt n'écrit jamais un PNG sous un nom qui promet du vectoriel.
+    Un ``logo.svg`` ou une page ``affiche.html`` fournis à ``generer_affiche``
+    deviennent ``logo.png`` / ``affiche.png`` : le dépôt n'écrit jamais un PNG
+    sous un nom qui promet du vectoriel ou du HTML.
     """
     tige = Path(str(nom).strip())
-    if tige.suffix.lower() in {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"}:
+    if tige.suffix.lower() in {
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".gif",
+        ".webp",
+        ".svg",
+        ".html",
+        ".htm",
+    }:
         tige = tige.with_suffix("")
     return f"{tige}{extension}"
 
 
-def _sortie_image(ctx: Any, 
+def _sortie_image(ctx: Any,
     sortie: dict[str, Any], image: Any, *, etiquette: str = "Image"
 ) -> dict[str, Any]:
     """Retour commun des tools d'image : fichier réel, taille, avertissements.

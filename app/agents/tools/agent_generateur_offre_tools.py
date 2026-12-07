@@ -110,9 +110,7 @@ NOMS_TOOLS: tuple[str, ...] = (
     "generer_document_html",
     # Images (INC-135) : logo ou figure réelle en base64, sinon dessin SVG
     # rasterisé — même dépôt en proposition, affichage par ``afficher_image``.
-    "generer_image",
-    "generer_image_svg",
-    "composer_image",
+    "generer_affiche",
     "verifier_image_svg",
     "valider_document",
     "render_document",

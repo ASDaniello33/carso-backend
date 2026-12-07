@@ -16,7 +16,7 @@ import os
 from urllib.parse import quote
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
@@ -27,7 +27,10 @@ from app.agents.registre_skills import lister_skills, racine_skills
 from app.api.deps import AdminUser, CurrentUser, DbSession, get_current_user
 from app.api.schemas.parametres import (
     AgentParametrableRead,
+    ApplicationCatalogueMcpRead,
     AutorisationMcpRead,
+    CatalogueMcpRead,
+    ConnexionCatalogueRead,
     McpPersonnelRead,
     ParametresEtatRead,
     SecretEnvRead,
@@ -45,6 +48,7 @@ from app.api.schemas.parametres import (
     SurchargeAgentUpdate,
 )
 from app.application.services import AgentRuntimeService, mcp_oauth_service
+from app.application.services.catalogue_mcp_service import CatalogueMcpService
 from app.application.services.parametres_service import (
     ParametresAgentService,
     ServeurMcpService,
@@ -70,6 +74,14 @@ router = APIRouter(
 #: usage unique, créée par une requête authentifiée, retrouvée ici comme clé
 #: d'attente et validée par le SDK avant l'échange du code (incr. 47).
 router_oauth = APIRouter(prefix="/parametres/mcp/personnel/oauth", tags=["parametres"])
+
+#: Pages de l'interface autorisées à recevoir le retour d'un consentement MCP.
+#: Allowlist explicite : c'est la seule écriture qui décide de la destination, et
+#: elle ne peut pas produire une redirection vers un autre site.
+PAGES_RETOUR_OAUTH: dict[str, str] = {
+    "parametres": "/parametres",
+    "profil": "/profil",
+}
 
 
 # --- Projections --------------------------------------------------------------
@@ -441,6 +453,74 @@ def lister_mes_connecteurs(
     )
 
 
+# --- Catalogue d'applications en un clic (incrément 91) ------------------------
+#
+# Le formulaire complet reste disponible (`PUT /mcp/personnel/{nom}`) pour un
+# serveur maison. Le catalogue sert au cas majoritaire : un collaborateur qui
+# veut brancher Gmail ou Slack sans connaître le transport MCP ni l'OAuth.
+
+
+@router.get("/mcp/catalogue", response_model=CatalogueMcpRead)
+def lister_catalogue_mcp(
+    utilisateur: CurrentUser, session: DbSession
+) -> CatalogueMcpRead:
+    """Applications **réelles** du fournisseur, populaires d'abord.
+
+    Lecture seule : aucun connecteur n'est créé en affichant l'écran. La liste
+    est la page par défaut de Composio (déjà classée par popularité) enrichie
+    de l'état du compte ; sans prérequis, elle revient vide avec son motif.
+    """
+    return CatalogueMcpRead(**CatalogueMcpService(session, utilisateur.id).lister())
+
+
+@router.get(
+    "/mcp/catalogue/rechercher", response_model=list[ApplicationCatalogueMcpRead]
+)
+def rechercher_catalogue_mcp(
+    utilisateur: CurrentUser,
+    session: DbSession,
+    q: str = Query(
+        min_length=2,
+        max_length=80,
+        description="Nom ou identifiant d'application",
+    ),
+) -> list[ApplicationCatalogueMcpRead]:
+    """Cherche une application **chez le fournisseur** — pas dans une liste locale.
+
+    Un slug inconnu ne rend rien : c'est le fournisseur qui répond, donc une
+    application fictive ne peut pas apparaître. Le résultat porte l'état du
+    compte, comme la liste des populaires.
+    """
+    return [
+        ApplicationCatalogueMcpRead(**vue)
+        for vue in CatalogueMcpService(session, utilisateur.id).rechercher(q)
+    ]
+
+
+@router.post("/mcp/catalogue/{slug}/connecter", response_model=ConnexionCatalogueRead)
+def connecter_application_catalogue(
+    slug: str, utilisateur: CurrentUser, session: DbSession
+) -> ConnexionCatalogueRead:
+    """Branche **mon** connecteur personnel pour cette application, en un clic.
+
+    Le connecteur est créé avec l'URL, le transport et le mode que le catalogue
+    déclare ; s'il exige un consentement, la réponse porte l'URL à ouvrir et le
+    navigateur termine sur la route de rappel existante. Le runtime partagé
+    n'est pas rechargé : seul le contexte de ce compte est purgé.
+    """
+    service = CatalogueMcpService(session, utilisateur.id)
+    # Le catalogue vit dans le profil : le consentement y revient, jamais sur la
+    # page d'administration (qu'un collaborateur non administrateur ne peut pas
+    # ouvrir).
+    ligne, url_autorisation = service.connecter(slug, retour="profil")
+    _vider_mon_contexte(session, utilisateur.id)
+    projection = ServeurMcpService(session).noms_en_tetes(ligne)
+    return ConnexionCatalogueRead(
+        connecteur=_serveur_read(ligne, projection),
+        url_autorisation=url_autorisation,
+    )
+
+
 @router.put("/mcp/personnel/{nom}", response_model=ServeurMcpRead)
 def enregistrer_mon_connecteur(
     nom: str,
@@ -577,8 +657,12 @@ def retour_oauth_mcp(
         state=state, code=code, erreur=error_description or error
     )
     reglages = get_settings()
+    # La page de retour vient de l'attente créée par une requête authentifiée,
+    # jamais de l'URL : elle est relue dans une allowlist, donc un `state` forgé
+    # ne peut pas transformer ce rappel en redirection ouverte.
+    page = PAGES_RETOUR_OAUTH.get(str(issue.get("retour") or ""), PAGES_RETOUR_OAUTH["parametres"])
     cible = (
-        f"{reglages.frontend_public_url.rstrip('/')}/parametres"
+        f"{reglages.frontend_public_url.rstrip('/')}{page}"
         f"?mcp={'autorise' if issue.get('ok') else 'echec'}"
         f"&connecteur={quote(str(issue.get('nom') or ''))}"
     )

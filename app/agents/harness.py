@@ -36,10 +36,9 @@ from app.agents.contexte import ContexteUtilisateurMiddleware, UserContext
 from app.agents.exclusion_outils import ExclusionOutilsMiddleware
 from app.agents.frontend_tools_catalogue import bloc_outils_frontend
 from app.agents.historique_outils import HistoriqueOutilsCoherentMiddleware
-from app.agents.mesure_latence_modele import MesureLatenceModeleMiddleware
-from app.agents.page_courante import EntetePageCouranteMiddleware
 from app.agents.images_outils import ImagesOutilsMiddleware
-from app.agents.page_courante import BLOC_PAGE_COURANTE
+from app.agents.mesure_latence_modele import MesureLatenceModeleMiddleware
+from app.agents.page_courante import BLOC_PAGE_COURANTE, EntetePageCouranteMiddleware
 from app.agents.pieces_jointes_contexte import BLOC_PIECES_JOINTES
 from app.agents.prompt import (
     BLOC_BASE_CONNAISSANCE,
@@ -131,8 +130,19 @@ class AgentRuntimeConfig:
     extra_tools: tuple[Any, ...] = ()
 
 
-def build_system_prompt(definition: AgentDefinition, *, extra: str | None = None) -> str:
+def build_system_prompt(
+    definition: AgentDefinition,
+    *,
+    extra: str | None = None,
+    outils_mcp: Sequence[Any] = (),
+) -> str:
     """Prompt système d'un agent : instructions + cadre commun + annuaire.
+
+    ``outils_mcp`` porte les outils des connecteurs **effectivement chargés**
+    pour cet agent : sans ce bloc, un agent branché sur Gmail répondait « je
+    n'ai pas accès à Gmail » alors que ses outils étaient dans la requête
+    (constaté le 6 décembre 2026). Le bloc ne nomme que les outils reçus —
+    jamais un connecteur supposé.
 
     L'annuaire (refactor collaboration) liste les agents que celui-ci peut
     appeler via ``request_agent_task`` (identifiant + description + types de
@@ -143,11 +153,13 @@ def build_system_prompt(definition: AgentDefinition, *, extra: str | None = None
     sait quels guides il peut charger et quand. Le bloc de recherche web
     n'est ajouté qu'à un agent qui possède ``langsearch_web_search``.
     """
+    from app.agents.mcp import bloc_outils_mcp
     from app.agents.registre_skills import bloc_skills
 
     annuaire = bloc_annuaire(definition)
     affichage = bloc_outils_frontend(definition.agent_id)
     skills = bloc_skills(definition)
+    mcp = bloc_outils_mcp(outils_mcp)
     # La recherche web et les alias de page ne sont annoncés qu'à un agent qui
     # possède réellement ces tools : un contrat sans ``langsearch_web_search``
     # ne reçoit pas un mode d'emploi qu'il ne peut pas suivre.
@@ -206,6 +218,7 @@ def build_system_prompt(definition: AgentDefinition, *, extra: str | None = None
         _CADRE_CARSO,
         BLOC_PIECES_JOINTES,
         BLOC_PAGE_COURANTE,
+        mcp,
         documents,
         generation,
         modele_organisation,
@@ -290,7 +303,9 @@ def create_carso_deep_agent(
             *(to_langchain_tool(tool) for tool in tools_autorises),
             *config.extra_tools,
         ],
-        "system_prompt": build_system_prompt(definition, extra=system_prompt_extra),
+        "system_prompt": build_system_prompt(
+            definition, extra=system_prompt_extra, outils_mcp=config.extra_tools
+        ),
         "backend": config.backend
         or _backend_fichiers(settings, skills=definition.skills),
         "permissions": list(config.permissions) if config.permissions else None,

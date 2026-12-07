@@ -46,7 +46,8 @@ TITRE_MAX = 90
 LEAD_MAX = 220
 PUCES_MAX = 7
 PUCE_MAX = 180
-KPIS_MAX = 4
+#: Deux rangées de cinq chiffres — au-delà, la diapositive devient un mur.
+KPIS_MAX = 10
 
 GenreBloc = Literal["sous_titre", "paragraphe", "puces", "kpi", "tableau", "encadre"]
 
@@ -352,8 +353,9 @@ def verifier_presentation(diapositives: tuple[Diapositive, ...]) -> list[str]:
         for bloc in diapositive.blocs:
             if bloc.genre == "kpi" and len(bloc.kpis) > KPIS_MAX:
                 constats.append(
-                    f"{nom} : {len(bloc.kpis)} chiffres clés (maximum {KPIS_MAX}) "
-                    "— garde les plus parlants."
+                    f"{nom} : {len(bloc.kpis)} chiffres clés (maximum {KPIS_MAX}, "
+                    "deux rangées de cinq) — garde les plus parlants ou scinde "
+                    "la diapositive."
                 )
             if bloc.genre == "tableau" and bloc.tableau is not None:
                 colonnes = len(bloc.tableau.entetes)
@@ -431,8 +433,10 @@ body { font-family: 'Segoe UI', Calibri, Arial, sans-serif; color: $texte;
 .callout.success { border-color: #059669; background: #ECFDF5; }
 .callout.warning { border-color: #D97706; background: #FFFBEB; }
 .callout.danger { border-color: #DC2626; background: #FEF2F2; }
-.kpis { display: flex; gap: .18in; margin: .2in 0; }
-.kpi { flex: 1; background: $doux; border-top: 3px solid $accent; padding: .16in .12in; }
+.kpis { display: flex; gap: .3in; margin: .2in 0; padding-top: .14in;
+        border-top: 2px solid $primaire; }
+.kpi { flex: 1; border-left: 1px solid $bordure; padding-left: .2in; }
+.kpi:first-child { border-left: none; padding-left: 0; }
 .kpi b { display: block; font-size: 26pt; color: $primaire; line-height: 1.1; }
 .kpi span { display: block; font-size: 9pt; letter-spacing: .06em;
             text-transform: uppercase; color: $muted; margin-top: .05in; }

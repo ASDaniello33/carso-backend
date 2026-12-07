@@ -224,6 +224,59 @@ class McpPersonnelRead(BaseModel):
     )
 
 
+class ApplicationCatalogueMcpRead(BaseModel):
+    """Une application **réelle** du fournisseur, avec l'état du compte.
+
+    Rien n'est écrit dans le code : ``slug``, ``nom``, ``description``,
+    ``logo`` et ``outils`` viennent de ``GET /toolkits`` (incrément 93).
+    ``connecte`` et ``oauth_statut`` viennent du connecteur personnel existant,
+    jamais d'un état local à l'interface.
+    """
+
+    slug: str
+    nom: str
+    description: str
+    categorie: str | None = None
+    fournisseur: str = Field(description="`composio` aujourd'hui")
+    logo: str | None = Field(
+        default=None, description="Icône officielle publiée par le fournisseur."
+    )
+    outils: int | None = Field(
+        default=None, description="Nombre d'outils publié par le fournisseur."
+    )
+    url: str
+    connecte: bool = False
+    nom_connecteur: str | None = None
+    oauth_statut: str = "non_requis"
+
+
+class CatalogueMcpRead(BaseModel):
+    """Catalogue du compte : prérequis, puis applications populaires.
+
+    ``disponible`` et ``motif_indisponible`` sont calculés **avant** le clic :
+    sans clé Composio ou sans clé de chiffrement, la liste est vide et la
+    raison est dite à l'écran — la masquer ferait croire que CARSO ne propose
+    aucune application. La liste ne peut pas être fabriquée sans le
+    fournisseur : elle n'existe plus dans le code.
+    """
+
+    disponible: bool = True
+    motif_indisponible: str | None = None
+    applications: list[ApplicationCatalogueMcpRead] = Field(default_factory=list)
+
+
+class ConnexionCatalogueRead(BaseModel):
+    """Résultat d'un branchement en un clic.
+
+    ``url_autorisation`` est absente quand il n'y a rien à autoriser (connecteur
+    déjà autorisé, ou mode à clé) : l'écran peut alors considérer l'application
+    comme branchée. Aucun jeton ne transite par cette réponse.
+    """
+
+    connecteur: ServeurMcpRead
+    url_autorisation: str | None = None
+
+
 class ServeurMcpUpdate(BaseModel):
     """Déclaration d'un connecteur MCP (écriture seule pour les en-têtes).
 
@@ -263,6 +316,8 @@ class ParametresEtatRead(BaseModel):
 __all__ = [
     "AgentParametrableRead",
     "AutorisationMcpRead",
+    "CatalogueMcpRead",
+    "ConnexionCatalogueRead",
     "ParametresEtatRead",
     "ServeurMcpRead",
     "ServeurMcpUpdate",

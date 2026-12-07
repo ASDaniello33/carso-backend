@@ -109,9 +109,7 @@ NOMS_TOOLS: tuple[str, ...] = (
     "generer_document_professionnel",
     # Image (INC-135) : l'image réelle en base64 quand le modèle en émet, sinon
     # un SVG rasterisé — même dépôt en proposition, même affichage en chat.
-    "generer_image",
-    "generer_image_svg",
-    "composer_image",
+    "generer_affiche",
     "verifier_image_svg",
     "query_analytics",
     "langsearch_web_search",
@@ -496,7 +494,7 @@ def construire_tools_generaliste(
         outils.append(read_document_tool)
     # Les tools documentaires déclarés au contrat ne sortent pas du kit : sans
     # cet assemblage, ``lire_document``, ``lire_image`` et les générations
-    # (``generer_document_professionnel``, ``generer_image``…) figuraient au
+    # (``generer_document_professionnel``, ``generer_affiche``…) figuraient au
     # contrat sans exister pour le modèle — même défaut que l'agent personnel
     # avant INC-118, constaté à l'écran en INC-135 (« l'outil n'est pas
     # disponible dans mes outils »).

@@ -2,14 +2,17 @@
 
 Trois tools, tous en **lecture pure** :
 
-- ``langsearch_web_search``—recherche web **fédérée**—les résultats de l'API
-  LangSearch et ceux des **moteurs publics** (``app/tools/moteurs_web`` : Bing,
-  Yahoo, Brave, Mojeek, DuckDuckGo, interrogés tour à tour avec une empreinte de
-  Chrome) sont fusionnés en **une** liste, alternée puis dédupliquée par URL, où
-  chaque entrée porte ses ``sources``. Un fournisseur qui refuse (clé absente,
-  panne, quota, captcha) ne fait pas échouer la recherche—les avertissements
-  sont rendus tels quels et l'autre répond. Si **aucun** ne répond, l'échec est
-  explicite—jamais une liste vide qui ferait croire à une absence de résultats.
+- ``langsearch_web_search``—recherche web **fédérée**—l'API LangSearch répond
+  d'abord, et ses résultats sont ceux que l'agent reçoit. Les **moteurs publics**
+  (``app/tools/moteurs_web`` : Bing, Yahoo, Brave, Mojeek, DuckDuckGo, interrogés
+  en parallèle avec une empreinte de Chrome et sous une échéance globale) ne sont
+  sollicités que si l'API ne rend **rien** (clé absente, panne, quota, zéro
+  résultat) : les interroger aussi coûtait jusqu'à 57 s d'appel d'outil (mesuré
+  le 05/12/2026) pour des liens que l'API donnait déjà. Chaque entrée porte ses
+  ``sources``. Un fournisseur qui refuse ne fait pas échouer la recherche—les
+  avertissements sont rendus tels quels et l'autre répond. Si **aucun** ne
+  répond, l'échec est explicite—jamais une liste vide qui ferait croire à une
+  absence de résultats.
 
 C'est aussi le tool des **fichiers** : une image ou un document se cherchent avec
 la recherche web classique et son opérateur ``filetype:`` (``… filetype:pdf``,
@@ -236,9 +239,9 @@ class WebSearchInput(BaseModel):
         default=None,
         description=(
             "Fournisseurs interrogés : langsearch (API) et moteurs (Bing, Yahoo, "
-            "Brave, Mojeek, DuckDuckGo, essayés tour à tour). Par défaut les "
-            "deux : celui qui refuse n'empêche pas l'autre de répondre. Pour "
-            "lire une page trouvée, utilise read_urls."
+            "Brave, Mojeek, DuckDuckGo, interrogés en parallèle). Par défaut les "
+            "deux : l'API d'abord, les moteurs seulement si elle ne rend rien. "
+            "Pour lire une page trouvée, utilise read_urls."
         ),
     )
 
@@ -415,7 +418,7 @@ def build_web_search_tool(
         nb: int,
         fraicheur: str,
     ) -> dict[str, Any]:
-        """Une requête fédérée (LangSearch + moteurs), mémorisée 30 minutes.
+        """Une requête fédérée (LangSearch, puis moteurs s'il ne rend rien), mémorisée 30 minutes.
 
         Rendered for one keyword only: the caller loops over the list and merges.
         Le cache est **par requête** : répéter un mot-clé dans un appel suivant
@@ -442,6 +445,7 @@ def build_web_search_tool(
         lots: list[tuple[str, list[dict[str, Any]]]] = []
         usage: dict[str, Any] = {}
         log_id: str | None = None
+        moteurs_interroges = False
 
         if SOURCE_LANGSEARCH in demandees:
             try:
@@ -477,7 +481,13 @@ def build_web_search_tool(
             except (ValidationError, httpx.HTTPError) as erreur:
                 avertissements.append(f"LangSearch indisponible : {erreur}")
 
-        if SOURCE_MOTEURS in demandees:
+        # Les moteurs publics ne sont sollicités que si l'API n'a **rien** rendu :
+        # les interroger en plus a coûté jusqu'à 57 s d'appel d'outil (05/12/2026)
+        # pour des liens que LangSearch donnait déjà.
+        api_muette = not any(
+            source == SOURCE_LANGSEARCH and resultats for source, resultats in lots
+        )
+        if SOURCE_MOTEURS in demandees and api_muette:
             try:
                 lots.append(
                     (
@@ -488,6 +498,7 @@ def build_web_search_tool(
                         ],
                     )
                 )
+                moteurs_interroges = True
             except ValidationError as erreur:
                 avertissements.append(f"Moteurs publics indisponibles : {erreur}")
 
@@ -503,7 +514,7 @@ def build_web_search_tool(
             msg = "Recherche web sans résultat : " + " ; ".join(avertissements)
             raise ValidationError(msg, details={"sources": demandees})
 
-        if SOURCE_MOTEURS in demandees and fraicheur != "noLimit":
+        if moteurs_interroges and fraicheur != "noLimit":
             avertissements.append(
                 "filtre de fraîcheur non appliqué par les moteurs publics "
                 "(réservé à LangSearch) : leurs résultats peuvent être plus "
@@ -602,11 +613,12 @@ def build_web_search_tool(
     return TypedTool(
         name="langsearch_web_search",
         description=(
-            "Recherche web sur deux sources fusionnées : l'API LangSearch et les "
-            "moteurs publics (Bing, Yahoo, Brave, Mojeek, DuckDuckGo, essayés tour "
-            "à tour). Un fournisseur en panne n'empêche pas l'autre de répondre : "
-            "les avertissements le disent, résultat par résultat la clé `sources` "
-            "dit d'où il vient. Plusieurs mots-clés se demandent en UN appel "
+            "Recherche web sur deux sources : l'API LangSearch d'abord, puis les "
+            "moteurs publics (Bing, Yahoo, Brave, Mojeek, DuckDuckGo, interrogés "
+            "en parallèle) seulement si l'API ne rend rien. Un fournisseur en panne "
+            "n'empêche pas l'autre de répondre : les avertissements le disent, "
+            "résultat par résultat la clé `sources` dit d'où il vient. Plusieurs "
+            "mots-clés se demandent en UN appel "
             "(`requetes` : liste, jusqu'à cinq), les résultats sont fusionnés et "
             "dédoublonnés : ne relance pas une recherche pour une variante proche, "
             "regroupe-la. Titre, URL, résumé (ou texte de page via "

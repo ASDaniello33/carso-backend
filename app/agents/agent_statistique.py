@@ -86,9 +86,7 @@ DEFINITION = AgentDefinition(
         "generer_document_professionnel",
         # Image (INC-135) : graphique fourni en base64, sinon dessiné en SVG et
         # rasterisé ; même dépôt en proposition, affichage par ``afficher_image``.
-        "generer_image",
-        "generer_image_svg",
-        "composer_image",
+        "generer_affiche",
         "verifier_image_svg",
         "importer_tableau_xlsx",
         # Traitements statistiques ponctuels (CSV/XLSX) dans SON espace de travail.

@@ -169,14 +169,14 @@ OUTILS_FRONTEND: tuple[OutilFrontend, ...] = (
         name="afficher_image",
         description=(
             "Affiche dans le fil une image déjà déposée (produite par "
-            "generer_image ou generer_image_svg) et propose son téléchargement. "
+            "generer_affiche) et propose son téléchargement. "
             "L'image est lue depuis le document : l'agent ne fournit aucun "
             "contenu binaire, seulement l'identifiant réel."
         ),
         agents=TOUS_LES_AGENTS_UI,
         usage=(
-            "Dès qu'une image vient d'être déposée (generer_image / "
-            "generer_image_svg) : afficher son document_id pour que "
+            "Dès qu'une affiche vient d'être déposée (generer_affiche) : "
+            "afficher son document_id pour que "
             "l'utilisateur la voie et puisse la télécharger. Ne pas inventer "
             "d'identifiant."
         ),
@@ -559,8 +559,8 @@ class PayloadImage(BaseModel):
 
     document_id: str = Field(
         description=(
-            "UUID du document image déjà déposé (generer_image ou "
-            "generer_image_svg). Ne pas inventer."
+            "UUID du document image déjà déposé (generer_affiche). "
+            "Ne pas inventer."
         ),
     )
     nom: str | None = Field(default=None, description="Nom affiché et téléchargé.")
@@ -629,15 +629,57 @@ class PayloadSynthese(BaseModel):
     url: str | None = Field(default=None)
 
 
+class OffreAffichee(BaseModel):
+    """Une offre déjà créée pour un lot — recopiée, jamais inventée."""
+
+    model_config = ConfigDict(extra="allow")
+
+    offre_id: str = Field(
+        description="Identifiant de l'offre (UUID), fourni par les outils de lecture."
+    )
+    type: str = Field(
+        description="Type de l'offre : 'offre_technique' | 'offre_financiere' | 'autre'."
+    )
+    reference: str = Field(description="Référence officielle de l'offre (ex. OFFRE-TECH-L2).")
+
+
+class LotAffiche(BaseModel):
+    """Un lot officiel de l'appel, avec les offres qu'il porte déjà."""
+
+    model_config = ConfigDict(extra="allow")
+
+    lot_id: str = Field(
+        description=(
+            "Identifiant du lot (UUID) — la valeur ``id`` rendue par ``list_lots``. "
+            "Jamais le numéro du lot ni un identifiant inventé."
+        )
+    )
+    numero: str = Field(description="Numéro du lot tel qu'il figure dans l'appel.")
+    titre: str = Field(description="Titre du lot.")
+    zone: str | None = Field(
+        default=None, description="Localisation indiquée dans l'appel, si elle existe."
+    )
+    offres: list[OffreAffichee] = Field(
+        default_factory=list,
+        description="Offres déjà créées pour ce lot (au plus une par type).",
+    )
+
+
 class PayloadLots(BaseModel):
-    """Arguments de ``afficher_lots_appel``."""
+    """Arguments de ``afficher_lots_appel``.
+
+    ``lots`` est typé (et non ``list[dict]``) : le modèle reçoit alors la forme
+    exacte attendue — un lot sans ``lot_id`` produisait une carte dont le bouton
+    « Offre technique » envoyait ``lot_id`` absent ou égal au numéro, refusé par
+    l'API en 422.
+    """
 
     model_config = ConfigDict(extra="allow")
 
     appel_id: str = Field(description="Identifiant de l'appel (UUID).")
     appel_titre: str = Field(description="Référence et titre de l'appel.")
     organisation: str | None = Field(default=None)
-    lots: list[dict[str, Any]] = Field(
+    lots: list[LotAffiche] = Field(
         default_factory=list,
         description="Lots de l'appel, dans l'ordre du document.",
     )

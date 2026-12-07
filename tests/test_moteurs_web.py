@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import base64
 import json
+import threading
+import time
 from typing import Any
 
 import pytest
@@ -44,13 +46,15 @@ class _Session:
     def __init__(self, pages: dict[str, Any]) -> None:
         self._pages = pages
         self.appels: list[str] = []
-        self.requetes: list[dict[str, Any]] = []
+        #: Options reçues **par URL** : les moteurs partent ensemble, l'ordre
+        #: d'arrivée des appels ne dit donc plus quel moteur a demandé quoi.
+        self.requetes: dict[str, dict[str, Any]] = {}
         self.headers: dict[str, str] = {}
         self.fermee = False
 
     def request(self, _methode: str, url: str, **options: Any) -> Any:
         self.appels.append(url)
-        self.requetes.append(options)
+        self.requetes[url] = options
         reponse = self._pages.get(url)
         if reponse is None:
             raise ConnectionError(f"hôte injoignable : {url}")
@@ -107,7 +111,7 @@ def test_bing_rend_l_adresse_visee_et_non_l_enveloppe(monkeypatch: pytest.Monkey
         {"titre": "Rapport 2026", "url": cible, "resume": "PDF officiel"}
     ]
     # La requête part telle quelle : c'est elle qui porte l'opérateur ``filetype:``.
-    assert session.requetes[0]["params"]["q"] == "rapport annuel filetype:pdf"
+    assert session.requetes[URL_BING]["params"]["q"] == "rapport annuel filetype:pdf"
     assert session.fermee, "la session doit être fermée après la recherche"
 
 
@@ -137,7 +141,14 @@ def test_un_moteur_qui_bloque_laisse_la_place_au_suivant(monkeypatch: pytest.Mon
     resultats = moteurs_web.pages("guide", 5)
 
     assert [item["url"] for item in resultats] == ["https://exemple.org/guide"]
-    assert session.appels == [URL_BING, URL_YAHOO]
+    # Les moteurs partent ensemble : tous sont interrogés, Yahoo fournit la réponse.
+    assert set(session.appels) == {
+        URL_BING,
+        URL_YAHOO,
+        URL_BRAVE,
+        URL_MOJEEK,
+        URL_DUCKDUCKGO,
+    }
 
 
 def test_une_panne_reseau_n_arrete_pas_la_recherche(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -152,7 +163,8 @@ def test_une_panne_reseau_n_arrete_pas_la_recherche(monkeypatch: pytest.MonkeyPa
     resultats = moteurs_web.pages("guide", 5)
 
     assert len(resultats) == 1
-    assert session.appels[:2] == [URL_BING, URL_YAHOO]
+    assert URL_BING in session.appels
+    assert URL_YAHOO in session.appels
 
 
 def test_aucun_moteur_ne_repond_nomme_chaque_cause(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -211,6 +223,45 @@ def test_la_borne_est_respectee(monkeypatch: pytest.MonkeyPatch) -> None:
     lignes = tuple((f"T{i}", f"https://a.test/{i}", "") for i in range(8))
     _brancher(monkeypatch, {URL_BING: _Reponse(_page_bing(*lignes))})
     assert len(moteurs_web.pages("x", 3)) == 3
+
+
+def test_les_moteurs_partent_tous_en_meme_temps(monkeypatch: pytest.MonkeyPatch) -> None:
+    """L'échéance est **globale** : les moteurs partent ensemble, pas l'un après l'autre.
+
+    Mesuré le 05/12/2026 : cinq moteurs séquentiels à 10-12 s portaient un appel
+    d'outil à 57 s. Une barrière à cinq participants ne se franchit que si les
+    cinq sont en vol au même instant : en séquentiel elle expire, la recherche
+    échoue — la preuve tient donc au résultat, pas à un chronomètre.
+    """
+    rendez_vous = threading.Barrier(len(moteurs_web.MOTEURS), timeout=5)
+
+    def _moteur(_session: Any, _requete: str, _nb: int) -> list[dict[str, Any]]:
+        rendez_vous.wait()
+        return []
+
+    monkeypatch.setattr(
+        moteurs_web, "_MOTEURS", tuple((nom, _moteur) for nom in moteurs_web.MOTEURS)
+    )
+    _brancher(monkeypatch, {})
+
+    assert moteurs_web.pages("guide", 5) == []
+
+
+def test_un_moteur_qui_depasse_l_echeance_est_coupe(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Un moteur muet ne retient pas la recherche au-delà de l'échéance globale."""
+
+    def _lent(_session: Any, _requete: str, _nb: int) -> list[dict[str, Any]]:
+        time.sleep(1.5)
+        return [{"titre": "Tardif", "url": "https://exemple.org/tardif", "resume": ""}]
+
+    monkeypatch.setattr(moteurs_web, "_MOTEURS", (("lent", _lent),))
+    monkeypatch.setattr(moteurs_web, "_ECHEANCE", 0.2)
+    _brancher(monkeypatch, {})
+
+    with pytest.raises(ValidationError) as capture:
+        moteurs_web.pages("guide", 5)
+
+    assert "lent : aucune réponse en 0.2 s" in str(capture.value)
 
 
 # --- Vidéos ------------------------------------------------------------------

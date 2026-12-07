@@ -697,6 +697,102 @@ def outils_mcp_pour(agent_id: str, serveurs: Sequence[ServeurMcp]) -> tuple[Any,
     return resultat
 
 
+#: Nombre de noms d'outils cités dans le prompt (borne de taille : un
+#: connecteur peut en exposer quatre-vingts, le schéma de chacun est déjà dans
+#: la requête du modèle).
+LIMITE_OUTILS_PROMPT = 40
+
+
+def _prefixes_composio(noms: Iterable[str]) -> list[str]:
+    """Préfixes des jeux d'outils de la passerelle (``gmail``, ``google_drive``).
+
+    Une session ``tool_router`` ne rend pas les outils de l'application
+    directement, mais ses méta-outils préfixés par le nom du connecteur
+    (``gmail_COMPOSIO_SEARCH_TOOLS``). Le préfixe est donc le nom que le
+    collaborateur voit dans le catalogue : c'est lui qu'il faut nommer au
+    modèle pour qu'il fasse le lien avec l'application branchée.
+    """
+    prefixes: set[str] = set()
+    for nom in noms:
+        marque = nom.find("COMPOSIO_")
+        if marque > 0:
+            prefixe = nom[:marque].rstrip("_")
+            if prefixe:
+                prefixes.add(prefixe)
+    return sorted(prefixes)
+
+
+def bloc_outils_mcp(outils: Sequence[Any]) -> str:
+    """Bloc de prompt : les connecteurs MCP **réellement chargés** pour l'agent.
+
+    Pourquoi ce bloc existe : les outils d'un connecteur arrivent bien dans la
+    requête du modèle (avec leur schéma), mais rien dans le prompt ne dit à
+    l'agent qu'ils viennent des applications branchées par le compte. Constaté
+    le 6 décembre 2026 avec Gmail : les six méta-outils Composio étaient liés au
+    graphe (journal ``Connecteur MCP gmail chargé … 6 outil(s)``) et l'agent
+    répondait quand même « je n'ai pas accès à Gmail » — il ne se savait pas
+    branché.
+
+    Deux règles tenues ici :
+
+    - **aucun outil inventé** — seuls les noms réellement fournis sont cités ;
+      sans outil MCP, le bloc est vide (pas de mode d'emploi impossible) ;
+    - **l'ordre d'appel vient des descriptions publiées** par la passerelle
+      (chercher, charger le schéma, exécuter, n'ouvrir un consentement que si
+      la réponse dit qu'aucune connexion n'est active) : le prompt ne promet
+      rien que l'outil ne fasse.
+    """
+    noms = [str(getattr(outil, "name", "")).strip() for outil in outils]
+    noms = [nom for nom in noms if nom]
+    if not noms:
+        return ""
+
+    montres = noms[:LIMITE_OUTILS_PROMPT]
+    reste = len(noms) - len(montres)
+    lignes = [
+        "## Connecteurs MCP chargés pour cet échange",
+        "",
+        "Le compte a branché ces applications : leurs outils sont **déjà "
+        "disponibles**, dans la liste ci-dessus. Ne réponds jamais « je n'ai pas "
+        "accès à … » sans les avoir appelés — et ne demande jamais au compte de "
+        "« tester » ou d'« enregistrer » un connecteur : il l'est déjà.",
+        "",
+        "Outils disponibles : "
+        + ", ".join(f"`{nom}`" for nom in montres)
+        + (f" (+{reste} autres)" if reste > 0 else "")
+        + ".",
+    ]
+    prefixes = _prefixes_composio(noms)
+    if prefixes:
+        lignes += [
+            "",
+            "### Applications du catalogue : chercher, puis exécuter",
+            "",
+            "Les outils d'application passent par la passerelle Composio. Pour "
+            "toute demande qui concerne une application branchée :",
+            "",
+            "1. `<préfixe>_COMPOSIO_SEARCH_TOOLS` d'abord : décrire la tâche en "
+            "anglais dans `queries` (une action par requête), avec "
+            "`session: {generate_id: true}`. Cet appel rend les outils, leur "
+            "plan et les pièges à éviter : ne devine jamais un nom d'outil ni "
+            "un argument.",
+            "2. `<préfixe>_COMPOSIO_GET_TOOL_SCHEMAS` si un outil n'a qu'un "
+            "`schemaRef` : les arguments se lisent dans son schéma complet.",
+            "3. `<préfixe>_COMPOSIO_MULTI_EXECUTE_TOOL` pour exécuter les outils "
+            "retenus, chacun avec ses arguments exacts.",
+            "4. `<préfixe>_COMPOSIO_MANAGE_CONNECTIONS` seulement si la réponse "
+            "dit qu'aucune connexion n'est active : donne alors au compte le "
+            "lien rendu par l'outil, sans inventer aucun accès.",
+            "",
+            "Préfixes concernés : " + ", ".join(f"`{p}`" for p in prefixes) + ".",
+            "",
+            "Si un appel échoue, dis-le avec le message reçu et poursuis sans cet "
+            "outil : un échec n'autorise ni à inventer des données ni à affirmer "
+            "que l'application n'est pas connectée.",
+        ]
+    return "\n".join(lignes)
+
+
 async def charger_avec_consentement(serveur: ServeurMcp, attente: Any) -> tuple[Any, ...]:
     """Charge les outils d'un connecteur **en attendant le consentement** (async).
 
@@ -811,6 +907,8 @@ def vider_cache(
 
 
 __all__ = [
+    "LIMITE_OUTILS_PROMPT",
+    "bloc_outils_mcp",
     "charger_avec_consentement",
     "motif_erreur",
     "nom_outil_conforme",

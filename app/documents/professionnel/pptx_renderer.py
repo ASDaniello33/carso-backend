@@ -370,26 +370,46 @@ def _tableau(slide, tableau: Tableau, t: Theme, x: float, y: float,
             )
 
 
+#: Au-delà, les chiffres passent à la ligne suivante (colonne trop étroite).
+COLONNES_KPI_MAX = 5
+
+
 def _kpi(slide, kpis: tuple[tuple[str, str], ...], t: Theme, x: float, y: float,
-         largeur: float) -> None:
+         largeur: float, hauteur_max: float | None = None) -> None:
+    """Bandeau de chiffres clés — sans carte ni fond coloré.
+
+    Un rectangle doux derrière chaque chiffre faisait « bloc de formulaire » et
+    rognait les libellés longs sur trois ou quatre lignes. Ici : une règle
+    fine au-dessus du groupe, le chiffre et son libellé alignés à gauche,
+    séparés par un filet vertical. Au-delà de cinq chiffres, on passe à la
+    ligne plutôt que d'écraser les colonnes.
+    """
     nombre = len(kpis)
     if nombre == 0:
         return
-    ecart = 0.16
-    largeur_carte = (largeur - ecart * (nombre - 1)) / nombre
-    hauteur = 1.12
+    colonnes = min(nombre, COLONNES_KPI_MAX)
+    lignes = math.ceil(nombre / colonnes)
+    ecart = 0.26
+    largeur_colonne = (largeur - ecart * (colonnes - 1)) / colonnes
+    hauteur_ligne = 1.05
+    if hauteur_max is not None and hauteur_max > 0:
+        hauteur_ligne = max(0.72, min(hauteur_ligne, hauteur_max / lignes))
+    taille_valeur = 24.0 if colonnes <= 3 else (21.0 if colonnes == 4 else 18.0)
+    _rectangle(slide, x, y, largeur, 0.02, t.primary)
     for index, (valeur, label) in enumerate(kpis):
-        gauche = x + index * (largeur_carte + ecart)
-        _rectangle(slide, gauche, y, largeur_carte, hauteur, t.soft)
-        _rectangle(slide, gauche, y, largeur_carte, 0.035, t.accent)
-        cadre = _cadre_texte(slide, gauche + 0.12, y + 0.2, largeur_carte - 0.24, hauteur - 0.28)
+        rang, position = divmod(index, colonnes)
+        gauche = x + position * (largeur_colonne + ecart)
+        haut = y + 0.16 + rang * hauteur_ligne
+        if position:
+            _rectangle(slide, gauche - ecart / 2, haut, 0.01,
+                       hauteur_ligne - 0.24, BORDURE)
+        cadre = _cadre_texte(slide, gauche, haut, largeur_colonne - (0.1 if position else 0),
+                             hauteur_ligne - 0.12)
         paragraphe = cadre.paragraphs[0]
-        _ecrire(paragraphe, valeur, taille=24, couleur=t.primary, gras=True,
-                alignement=PP_ALIGN.CENTER)
-        paragraphe.space_after = Pt(2)
+        _ecrire(paragraphe, valeur, taille=taille_valeur, couleur=t.primary, gras=True)
+        paragraphe.space_after = Pt(3)
         if label:
-            _ecrire(cadre.add_paragraph(), label.upper(), taille=8.5, couleur=MUTED,
-                    alignement=PP_ALIGN.CENTER)
+            _ecrire(cadre.add_paragraph(), label.upper(), taille=9, couleur=MUTED)
 
 
 def _encadre(slide, texte: str, variante: str, t: Theme, x: float, y: float,
@@ -528,8 +548,9 @@ def _contenu(slide, diapositive: Diapositive, t: Theme, total: int, index: int,
                  LARGEUR_UTILE_IN, CORPS_BAS_IN - haut_tableau)
     elif kpis:
         haut_kpi = CORPS_HAUT_IN + (hauteur_texte + 0.28 if texte else 0.0)
-        _kpi(slide, kpis[0].kpis, t, MARGE_IN,
-             min(haut_kpi, CORPS_BAS_IN - 1.12), LARGEUR_UTILE_IN)
+        haut_kpi = min(haut_kpi, CORPS_BAS_IN - 1.2)
+        _kpi(slide, kpis[0].kpis, t, MARGE_IN, haut_kpi, LARGEUR_UTILE_IN,
+             CORPS_BAS_IN - haut_kpi)
 
     if diapositive.notes:
         slide.notes_slide.notes_text_frame.text = diapositive.notes

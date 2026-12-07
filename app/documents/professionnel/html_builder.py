@@ -295,6 +295,41 @@ def _corriger_sauts_litteraux(racine: Tag | BeautifulSoup) -> None:
         noeud.replace_with(str(noeud).replace(_SEQUENCE_SAUT_LITTERAL, " "))
 
 
+#: Chiffres clés par rangée dans un document (A4/Word).
+KPI_PAR_LIGNE = 5
+
+
+def _reflow_kpis(racine: Tag, maximum: int = KPI_PAR_LIGNE) -> None:
+    """Coupe une rangée de chiffres clés trop longue en rangées de ``maximum``.
+
+    Le deck 16:9 répartit les chiffres en grille dans son renderer ; un document
+    A4 ou Word ne sait pas replier une ``<tr>``. Dix chiffres dans une seule
+    rangée donnaient des colonnes de 20 mm et un dixième hors page : on
+    redistribue les cellules ici, une seule fois, pour le PDF, le DOCX et le
+    classeur (qui aplatit de toute façon les cellules).
+    """
+    for table in racine.find_all("table"):
+        classes = table.get("class") or []
+        if isinstance(classes, str):
+            classes = classes.split()
+        if "kpi" not in classes:
+            continue
+        rangees = [
+            tr for tr in table.find_all("tr") if tr.find_parent("table") is table
+        ]
+        for tr in rangees:
+            cellules = tr.find_all(["td", "th"], recursive=False)
+            if len(cellules) <= maximum:
+                continue
+            ancre = tr
+            for debut in range(maximum, len(cellules), maximum):
+                nouvelle = BeautifulSoup("<tr></tr>", "html.parser").tr
+                for cellule in cellules[debut:debut + maximum]:
+                    nouvelle.append(cellule.extract())
+                ancre.insert_after(nouvelle)
+                ancre = nouvelle
+
+
 def preparer(contenu: str) -> DocumentPrepare:
     """Nettoie le HTML, sépare la couverture et prépare le sommaire."""
     soup = BeautifulSoup(contenu or "", "html.parser")
@@ -321,6 +356,9 @@ def preparer(contenu: str) -> DocumentPrepare:
 
     # 1 bis. Sauts de ligne littéraux écrits par le modèle
     _corriger_sauts_litteraux(racine)
+
+    # 1 ter. Bandeau de chiffres clés : rangées ramenées à 5 cellules
+    _reflow_kpis(racine)
 
     # 2. Couverture extraite (rendue sur une page séparée)
     couverture = None

@@ -226,6 +226,22 @@ class Settings(BaseSettings):
     # Chemin d'un certificat (PEM) ou d'un dossier de certificats ajouté aux
     # autorités de confiance pour les connecteurs MCP uniquement.
     mcp_ssl_ca_bundle: str | None = Field(default=None)
+    # --- Passerelle Composio (catalogue MCP en un clic, incr. 91) -----------
+    # Composio expose **un** serveur MCP qui découvre et autorise les
+    # applications à la demande. Sa clé de projet est un secret de plateforme :
+    # elle n'est jamais saisie par un collaborateur, jamais renvoyée par l'API,
+    # et le connecteur la conserve chiffrée au repos (en-tête ``x-api-key``).
+    # Vide, l'entrée « Composio » du catalogue reste affichée mais indisponible,
+    # avec le nom exact du réglage à poser.
+    composio_api_key: str | None = Field(default=None)
+    # Adresse du serveur MCP Composio. Surchargeable pour une autre région ou un
+    # proxy : la valeur du catalogue n'est qu'un défaut documenté.
+    composio_mcp_url: str = Field(default="https://connect.composio.dev/mcp")
+    # Base de l'API REST de Composio (v3.1) : c'est elle qui ouvre le
+    # consentement hébergé de chaque application et rend une adresse MCP limitée
+    # à cette application. Réglage de déploiement (région, mandataire, recette) :
+    # la valeur par défaut est celle de la documentation du fournisseur.
+    composio_api_base_url: str = Field(default="https://backend.composio.dev/api/v3.1")
     # Borne d'itérations du graphe LangGraph (``recursion_limit``). Passée
     # à chaque run AG-UI. 25 (défaut LangGraph) coupe un parcours outils
     # réaliste ; surchargeable via ``AGENT_MAX_ITERATIONS`` dans ``.env``.

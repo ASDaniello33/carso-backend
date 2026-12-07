@@ -218,7 +218,11 @@ def test_lecture_document(
     assert sortie["document_id"] == depose["document_id"]
     assert sortie["nom"] == "cv_tech.docx"
     assert sortie["taille_octets"] > 0
-    assert "chemin" not in sortie  # jamais de chemin disque (AGENTS.md §7)
+    # Chemin COMPLET rendu à l'agent : il n'a plus à le reconstruire.
+    chemin = Path(sortie["chemin_absolu"])
+    assert chemin.is_absolute()
+    assert chemin.is_file()
+    assert chemin.name == "cv_tech.docx"
 
 
 def test_lecture_document_inconnu(
@@ -733,7 +737,7 @@ def test_lire_document_rend_un_apercu_de_texte(
     assert "Gestion" in sortie["apercu_texte"]  # le tableau du DOCX est extrait
     assert sortie["nb_caracteres"] > 0
     assert sortie["taille_octets"] > 0
-    assert "chemin" not in sortie
+    assert Path(sortie["chemin_absolu"]).is_absolute()
 
 
 def test_lire_document_sans_extracteur_dit_non_lisible(

@@ -7,9 +7,8 @@ d'agent ne déborde pas — demande la même estimation.
 Ce module fournit donc une seule table de largeurs (fractions de la taille de
 police, métriques Arial/Helvetica) utilisée par les deux côtés :
 
-- ``composition_image`` s'en sert pour couper les lignes et dimensionner les
-  titres ;
-- ``controle_image`` s'en sert pour signaler un texte qui sort du cadre.
+- ``controle_image`` s'en sert pour signaler un texte qui sort du cadre ;
+- les skills d'affiche s'en servent pour couper un texte long en lignes.
 
 C'est une **estimation**, pas une mesure : elle est volontairement prudente
 (marges de coupe à 92 % de la largeur utile) et le contrôle le dit à l'agent.

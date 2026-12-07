@@ -48,6 +48,16 @@ def _normaliser(css: str) -> str:
     css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
     return re.sub(r"\s+", " ", css).strip()
 
+
+#: Section volontairement propre à CARSO : le bandeau de chiffres clés remplace
+#: les cartes à fond coloré du module source (livrable réel, 27/11/2026).
+SECTION_KPI = re.compile(r"/\* ===== Chiffres clés.*?(?=/\* ===== Mise en page)", re.S)
+
+
+def _hors_kpi(css: str) -> str:
+    """CSS comparable, section « Chiffres clés » exclue (divergence assumée)."""
+    return _normaliser(SECTION_KPI.sub("", css))
+
 HTML_COMPLET = """
 <section class="cover">
   <div class="cover-label">Rapport d'analyse</div>
@@ -124,7 +134,10 @@ def test_theme_css_aligne_sur_le_module_source() -> None:
     """
     source = SOURCE_THEME.read_text(encoding="utf-8")
 
-    assert _normaliser(THEME_CSS) == _normaliser(source)
+    assert _hors_kpi(THEME_CSS) == _hors_kpi(source)
+    # Divergence assumée : bandeau, pas de carte.
+    assert "table.kpi td { background" not in THEME_CSS
+    assert "border-collapse: collapse; margin: 4mm 0 6mm;" in THEME_CSS
 
 
 # --- Avertissements -----------------------------------------------------------

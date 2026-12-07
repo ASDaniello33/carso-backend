@@ -111,9 +111,7 @@ DEFINITION = AgentDefinition(
         "generer_document_professionnel",
         # Image (INC-135) : l'image réelle en base64 quand le modèle en émet,
         # sinon un SVG rasterisé — même dépôt en proposition, affichage en chat.
-        "generer_image",
-        "generer_image_svg",
-        "composer_image",
+        "generer_affiche",
         "verifier_image_svg",
         "query_analytics",
         "langsearch_web_search",

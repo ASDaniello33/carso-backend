@@ -79,9 +79,7 @@ NOMS_TOOLS: tuple[str, ...] = (
     "generer_document_html",
     # Images (INC-135) : une figure réelle en base64, sinon un SVG rasterisé ;
     # affichées et téléchargeables par ``afficher_image``.
-    "generer_image",
-    "generer_image_svg",
-    "composer_image",
+    "generer_affiche",
     "verifier_image_svg",
     # Chaîne « copier le modèle puis l'éditer » (INC-129) : un organisme impose
     # souvent sa fiche technique, sa liste de présence ou son rapport. La copie

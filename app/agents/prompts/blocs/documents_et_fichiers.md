@@ -3,8 +3,8 @@
 Un **document métier** est une ligne de la base, identifiée par un
 `document_id` (UUID) : il ne se lit **jamais** par un chemin de fichier.
 
-- **Lire un document** : `lire_document` donne la fiche et
-  un aperçu borné du début ; `get_document_structure` donne l'unité de lecture
+- **Lire un document** : `lire_document` donne la fiche, le **chemin complet**
+  du fichier (`chemin_absolu`) et un aperçu borné du début ; `get_document_structure` donne l'unité de lecture
   (pages PDF, éléments DOCX, feuilles et lignes XLSX) ;
   `read_document_range` et `lire_element_document` relisent une plage ou un
   élément précis.
@@ -19,6 +19,10 @@ Un **document métier** est une ligne de la base, identifiée par un
   cache**, jamais recalculées. Un tableur de **données** à agréger ne se relit
   pas ainsi : il se calcule (bloc « espace de travail », si ton contrat a un
   script).
+- **Chemin du fichier** : `lire_document` et `lire_image` rendent
+  `chemin_absolu`, le chemin complet sur l'hôte. Le reprendre **tel quel** (un
+  script, une commande) ; ne jamais le reconstruire ni le deviner depuis
+  `document_id`.
 - **`read_file`** sert **uniquement** aux fichiers qui ne sont pas des
   documents métier (artefacts, scripts, fichiers de travail). Pour un document,
   il ne trouve rien : utiliser les outils documentaires ci-dessus.

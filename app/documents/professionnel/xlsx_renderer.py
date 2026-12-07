@@ -49,7 +49,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -297,6 +297,48 @@ def _valeur(
     return nombre
 
 
+def _nombre_affiche(nombre: float, format_excel: str) -> str:
+    """Texte qu'Excel affichera pour ce nombre et ce format.
+
+    Sert uniquement à dimensionner la colonne : ``1 250 000`` saisi et affiché
+    en ``#,##0.00 "MGA"`` occupe ``1,250,000.00 MGA``, bien plus large que le
+    texte source — d'où des ``######`` avant ce correctif.
+    """
+    if not format_excel or format_excel == "General":
+        return f"{nombre:g}"
+    corps = format_excel.split('"')[0]
+    decimales = 0
+    if "." in corps:
+        decimales = sum(1 for caractere in corps.rsplit(".", 1)[1] if caractere in "0#")
+    pourcent = "%" in corps
+    if pourcent:
+        nombre *= 100
+    texte = f"{nombre:,.{decimales}f}"
+    suffixe = "".join(re.findall(r'"([^"]*)"', format_excel))
+    return f"{texte} {suffixe}".strip() + ("%" if pourcent else "")
+
+
+def _longueur_affichee(cellule: Cellule, valeur: object) -> int:
+    """Longueur du texte réellement affiché, pour la largeur de colonne."""
+    if cellule.formule:
+        # Formule : openpyxl ne connaît pas son résultat, mais le texte de la
+        # cellule le donne (valeur déjà calculée côté document). On mesure ce
+        # résultat AU FORMAT demandé, sinon un total en devise reste rogné.
+        if cellule.format_nombre:
+            try:
+                return len(_nombre_affiche(_nombre(cellule.texte), cellule.format_nombre))
+            except ValueError:
+                pass
+        return len(cellule.texte)
+    if isinstance(valeur, str):
+        return len(cellule.texte)
+    if isinstance(valeur, date):
+        return len("01/12/2026")
+    if isinstance(valeur, (int, float)):
+        return len(_nombre_affiche(float(valeur), cellule.format_nombre or ""))
+    return len(cellule.texte)
+
+
 def _cellule(el: Tag, avertissements: list[str], reference: str) -> Cellule:
     formule = _formule(_attribut(el, "data-formule"), avertissements, reference)
     largeur_brute = _attribut(el, "data-largeur")
@@ -481,11 +523,6 @@ def _hex(couleur: str) -> str:
     return couleur.lstrip("#").upper()
 
 
-def _bord_basse(couleur: str) -> Border:
-    cote = Side(style="thin", color=_hex(couleur))
-    return Border(bottom=cote)
-
-
 def _couleur_fond(role: str, theme: Theme) -> str | None:
     """Couleur de fond d'un rôle (le thème décide, jamais l'agent)."""
     return {
@@ -641,6 +678,8 @@ def _feuille_tableau(
     remplir_en_tete = PatternFill("solid", start_color=_hex(t.primary))
     # Largeurs déclarées : lues sur les en-têtes comme sur les cellules.
     largeurs: dict[int, float] = {}
+    #: Longueur d'affichage maximale par colonne (en-tête et valeurs réelles).
+    mesures: dict[int, int] = {}
     colonne = 1
     for entete in entetes:
         cellule = ws.cell(row=2, column=colonne, value=entete.texte)
@@ -656,7 +695,12 @@ def _feuille_tableau(
             vertical="center",
             wrap_text=entete.renvoi,
         )
-        cellule.border = _bord_basse(t.primary)
+        # Grille complète : un tableau livré sans bordure latérale se lit mal.
+        cote_entete = Side(style="thin", color=_hex(t.primary))
+        cellule.border = Border(
+            left=cote_entete, right=cote_entete, top=cote_entete, bottom=cote_entete
+        )
+        mesures[colonne] = max(mesures.get(colonne, 0), len(entete.texte))
         if entete.largeur:
             largeurs[colonne] = entete.largeur
         if entete.colspan > 1 or entete.rowspan > 1:
@@ -702,13 +746,14 @@ def _feuille_tableau(
                 vertical="center",
                 wrap_text=cellule.renvoi or len(cellule.texte) > 40,
             )
-            if ligne.style == "total":
-                c.border = Border(
-                    bottom=_bord_basse(t.primary).bottom,
-                    top=Side(style="thin", color=_hex(t.primary)),
-                )
-            else:
-                c.border = _bord_basse(BORDURE)
+            # Grille complète sur tout le tableau (et filets du thème pour le
+            # total) : chaque cellule est bordée, comme un livrable Excel.
+            couleur_grille = t.primary if total else BORDURE
+            cote = Side(style="thin", color=_hex(couleur_grille))
+            c.border = Border(left=cote, right=cote, top=cote, bottom=cote)
+            mesures[colonne] = max(
+                mesures.get(colonne, 0), _longueur_affichee(cellule, valeur)
+            )
             bordure_demandee = _bordure_cellule(cellule, t, ligne.style)
             if bordure_demandee is not None:
                 c.border = bordure_demandee
@@ -734,25 +779,18 @@ def _feuille_tableau(
                 largeurs[colonne] = cellule.largeur
             colonne += cellule.colspan
 
-    # Largeurs de colonnes : largeur déclarée, sinon le plus long contenu, borné.
+    # Largeurs de colonnes : largeur déclarée, sinon la plus longue valeur
+    # **affichée** (une cellule monétaire au format devise est plus large que
+    # le nombre saisi), bornée — sinon Excel remplace le montant par ######.
     for index in range(1, largeur + 1):
+        necessaire = mesures.get(index, 10) + 2
         if index in largeurs:
-            ws.column_dimensions[get_column_letter(index)].width = largeurs[index]
+            ws.column_dimensions[get_column_letter(index)].width = max(
+                largeurs[index], min(necessaire, _LARGEUR_MAX)
+            )
             continue
-        contenus: list[int] = []
-        position = 1
-        for cellule in entetes:
-            if position == index:
-                contenus.append(len(cellule.texte))
-            position += cellule.colspan
-        for ligne in lignes:
-            position = 1
-            for cellule in ligne.cellules:
-                if position == index:
-                    contenus.append(len(cellule.texte))
-                position += cellule.colspan
         ws.column_dimensions[get_column_letter(index)].width = max(
-            _LARGEUR_MIN, min(_LARGEUR_MAX, max(contenus, default=10) + 2)
+            _LARGEUR_MIN, min(_LARGEUR_MAX, necessaire)
         )
 
     ws.freeze_panes = "A3"  # titre + en-têtes restent visibles

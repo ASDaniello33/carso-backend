@@ -165,6 +165,7 @@ def test_lire_image_porte_l_image_au_modele(tmp_path: Path, vision_activee: None
     assert sortie["nom"] == "capture.png"
     assert sortie["images"][0]["mime"] == "image/png"
     assert sortie["images"][0]["base64"]
+    assert sortie["chemin_absolu"] == str(chemin)
 
     # Le pont ne doit pas sérialiser l'image dans un JSON : le modèle doit la
     # recevoir comme contenu, sinon il ne la voit pas.

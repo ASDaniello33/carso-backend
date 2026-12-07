@@ -18,6 +18,7 @@ backend. Le manager ne connaît pas FastAPI—le couplage reste dans ce module.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -410,6 +411,17 @@ def _message_erreur(exc: BaseException) -> str:
     return type(exc).__name__
 
 
+def _est_annulation(exc: BaseException) -> bool:
+    """Le client a fermé le flux (onglet, réseau, proxy) : ce n'est pas une panne.
+
+    ``asyncio.CancelledError`` (tâche ASGI annulée) et ``GeneratorExit``
+    (générateur fermé par le serveur) disent une **déconnexion**, pas une erreur
+    du run : les journaliser avec leur pile remplissait le journal d'un traceback
+    complet à chaque onglet fermé (constat du 05/12/2026).
+    """
+    return isinstance(exc, (asyncio.CancelledError, GeneratorExit))
+
+
 class StreamingRunError:
     """Décorateur : la fin brutale d'un run devient un événement RUN_ERROR.
 
@@ -446,6 +458,12 @@ class StreamingRunError:
                 yield event
         except BaseException as exc:
             if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+                raise
+            if _est_annulation(exc):
+                # Une ligne suffit, et l'annulation **remonte** : l'avaler
+                # laisserait la tâche ASGI tourner après la déconnexion, et
+                # l'échec n'aurait plus personne à qui être dit.
+                _logger.info("Run AG-UI interrompu par le client : %s", type(exc).__name__)
                 raise
             # exc_info : sans pile, une erreur de run (TypeError de reprise
             # HITL constatée en recette) est indélocalisable — le message seul
@@ -721,7 +739,7 @@ def demonter_endpoints_agui(app: FastAPI, api_prefix: str | None = None) -> int:
 
 
 def _remonter(app: FastAPI, *, settings: Settings | None = None, agui: Any | None = None) -> None:
-    """(Re)monte les endpoints AG-UI sur les graphes **courants** du manager."""
+    """(Re)monte les endpoints AG-UI sur les graphes courants du manager."""
     paquet = agui if agui is not None else _importer_agui()
     if paquet is None:
         return

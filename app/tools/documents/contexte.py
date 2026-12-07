@@ -1,6 +1,6 @@
 """Contexte d'exécution partagé par les tools documentaires.
 
-Les 29 outils de ``app.tools.documents`` ont besoin du même état : l'identité
+Les 25 outils de ``app.tools.documents`` ont besoin du même état : l'identité
 de l'agent (traçabilité des dépôts), la politique de permission, la fabrique de
 service, et trois racines techniques. Cet état était auparavant capturé par
 fermetures imbriquées dans ``build_document_tools`` : 22 handlers dépendaient

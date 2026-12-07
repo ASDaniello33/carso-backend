@@ -166,13 +166,10 @@ def test_agents_lecture_seule_n_ont_aucun_outil_de_mutation() -> None:
                 # libre — le statistique produit rapports et tableaux de bord.
                 "generer_document",
                 "generer_document_professionnel",
-                # Images (INC-135) : un fichier déposé en **proposition**, comme
-                # le livrable documentaire — aucune donnée métier n'est écrite.
-                "generer_image",
-                "generer_image_svg",
-                # INC-136 : mise en page serveur (dépôt en proposition) et
-                # contrôle de design, qui ne dépose **rien** du tout.
-                "composer_image",
+                # Affiche : un fichier déposé en **proposition**, comme le
+                # livrable documentaire — aucune donnée métier n'est écrite.
+                # Le contrôle de design, lui, ne dépose **rien** du tout.
+                "generer_affiche",
                 "verifier_image_svg",
                 "importer_tableau_xlsx",
                 # Journal d'audit : lecture seule (aucune écriture), ouverte au
@@ -214,12 +211,9 @@ def test_agent_personnel_ne_porte_que_des_documents_en_proposition() -> None:
         "generer_document",
         "generer_document_professionnel",
         "corriger_document",
-        # Images (INC-135) : dépôt en proposition, même statut que le livrable.
-        "generer_image",
-        "generer_image_svg",
-        # INC-136 : composition par le serveur (proposition) et contrôle, qui ne
-        # dépose rien.
-        "composer_image",
+        # Affiche : dépôt en proposition, même statut que le livrable. Le
+        # contrôle de design d'un SVG ne dépose rien.
+        "generer_affiche",
         "verifier_image_svg",
         "run_python_script",
         # INC-145 : nom et corbeille d'un document existant. La suppression

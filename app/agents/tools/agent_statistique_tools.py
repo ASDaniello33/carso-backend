@@ -93,9 +93,7 @@ NOMS_TOOLS: tuple[str, ...] = (
     "generer_document_professionnel",
     # Image (INC-135) : graphique ou figure fournie en base64, sinon en SVG
     # rasterisé ; affichée et téléchargeable par ``afficher_image``.
-    "generer_image",
-    "generer_image_svg",
-    "composer_image",
+    "generer_affiche",
     "verifier_image_svg",
     "importer_tableau_xlsx",
     # Traitements statistiques ponctuels (CSV/XLSX) dans SON espace de travail.

@@ -75,6 +75,10 @@ class _Attente:
     serveur_id: UUID
     utilisateur_id: UUID
     nom: str
+    #: Page de l'interface à rouvrir au retour du consentement (``profil``,
+    #: ``parametres``). Sans elle, un compte non administrateur qui branchait une
+    #: application depuis son profil atterrissait sur la page d'administration.
+    retour: str = "parametres"
     url_autorisation: str | None = None
     etat: str | None = None
     code: str | None = None
@@ -829,7 +833,7 @@ def _conseil(motif: str) -> str:
 
 
 def demarrer(
-    serveur: ServeurMcp, *, utilisateur_id: UUID
+    serveur: ServeurMcp, *, utilisateur_id: UUID, retour: str = "parametres"
 ) -> tuple[str, datetime]:
     """Démarre un consentement : rend l'URL à ouvrir et sa validité.
 
@@ -857,7 +861,12 @@ def demarrer(
         )
 
     _remplacer(serveur.id, utilisateur_id)
-    attente = _Attente(serveur_id=serveur.id, utilisateur_id=utilisateur_id, nom=serveur.nom)
+    attente = _Attente(
+        serveur_id=serveur.id,
+        utilisateur_id=utilisateur_id,
+        nom=serveur.nom,
+        retour=retour,
+    )
     _maj_statut(serveur.id, statut="en_attente", oublier_erreur=True)
 
     from app.agents.mcp import soumettre
@@ -932,6 +941,7 @@ def terminer(*, state: str, code: str | None, erreur: str | None) -> dict[str, A
         "trouvee": True,
         "ok": bool(attente.ok),
         "nom": attente.nom,
+        "retour": attente.retour,
         "outils": attente.outils,
         "message": attente.erreur
         or (

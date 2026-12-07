@@ -60,9 +60,7 @@ TOOLS_DOCUMENTS_PROPOSE: tuple[str, ...] = (
     "generer_document_professionnel",
     "corriger_document",
     # Images (INC-135) : même dépôt en proposition, le compte peut les retirer.
-    "generer_image",
-    "generer_image_svg",
-    "composer_image",
+    "generer_affiche",
     "verifier_image_svg",
 )
 

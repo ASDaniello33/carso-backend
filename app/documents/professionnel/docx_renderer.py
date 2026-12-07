@@ -645,26 +645,27 @@ class _Rendu:
             return
         ncols = max(len(tr.find_all(["td", "th"], recursive=False)) for tr in lignes)
         table = cont.add_table(rows=len(lignes), cols=ncols)
-        self._preparer_table(table, SANS_BORDURE, marges=(0, 0, 0, 0), espacement=80)
+        self._preparer_table(table, SANS_BORDURE, marges=(0, 0, 0, 0), espacement=0)
         for i, tr in enumerate(lignes):
             for j, td in enumerate(tr.find_all(["td", "th"], recursive=False)):
                 cell = table.cell(i, j)
+                # Bandeau de chiffres : ni fond, ni carte — un filet au-dessus
+                # du groupe et un filet vertical entre les chiffres.
                 self._style_cellule(
                     cell,
-                    fond=self.t.soft,
                     bordures={
-                        "top": (24, self.t.accent),
-                        "left": None,
+                        "top": (16, self.t.primary),
+                        "left": (6, BORDURE) if j else None,
                         "bottom": None,
                         "right": None,
                     },
-                    marges=(160, 80, 160, 80),
+                    marges=(140, 200, 140, 200) if j else (140, 0, 140, 200),
                 )
                 cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.TOP
                 valeur = td.find(class_="kpi-value")
                 label = td.find(class_="kpi-label") if valeur is not None else None
                 p = cell.paragraphs[0]
-                p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                p.alignment = WD_ALIGN_PARAGRAPH.LEFT
                 p.paragraph_format.space_after = Pt(2)
                 run = p.add_run((valeur or td).get_text(" ", strip=True))
                 run.bold = True
@@ -672,7 +673,7 @@ class _Rendu:
                 run.font.color.rgb = _rgb(self.t.primary)
                 if label is not None:
                     p2 = cell.add_paragraph()
-                    p2.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                    p2.alignment = WD_ALIGN_PARAGRAPH.LEFT
                     p2.paragraph_format.space_after = Pt(0)
                     r2 = p2.add_run(label.get_text(" ", strip=True).upper())
                     r2.font.size = Pt(8)

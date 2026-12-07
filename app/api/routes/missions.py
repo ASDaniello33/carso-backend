@@ -185,14 +185,7 @@ def planifier_mission(
     session: DbSession,
     utilisateur: InterneUser,
 ) -> MissionPlanificationRead:
-    """Planifie la mission : elle passe à ``planifie`` et **sa session est créée**.
 
-    Exige des dates de début et de fin (422 sinon) : sans elles, la session ne
-    pourrait ni démarrer ni se clôturer automatiquement. Une mission sans
-    équipe approuvée reste planifiable — l'avertissement est retourné dans
-    ``avertissements``, jamais en blocage. Idempotent : replanifier ne crée
-    pas de seconde session.
-    """
     service = MissionService(session, actor_id=str(utilisateur.id))
     mission = service.planifier(mission_id)
     avertissement = (

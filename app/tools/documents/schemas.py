@@ -1809,8 +1809,9 @@ class ValiderDocumentInput(BaseModel):
 class LireImageInput(BaseModel):
     """Vision : ouvre une image déposée et la rend au modèle.
 
-    Aucun chemin disque : le fichier est lu par le service documentaire (même
-    contrôle d'accès que ``lire_document``).
+    L'image se désigne par ``document_id`` — jamais par un chemin fourni au
+    tool ; le fichier est lu par le service documentaire (même contrôle
+    d'accès que ``lire_document``), qui en rend le ``chemin_absolu``.
     """
 
     document_id: UUID = Field(
@@ -1849,53 +1850,14 @@ class RenderDocumentInput(BaseModel):
         ),
     )
 
-class GenererImageInput(BaseModel):
-    """Une **image réelle** fournie en base64 par le modèle (INC-135).
+class GenererAfficheInput(BaseModel):
+    """Une **affiche** rendue depuis du HTML + CSS + SVG (blitz_py).
 
-    Réservé au modèle qui sait réellement émettre des octets d'image. Un modèle
-    qui n'écrit que du texte passe par ``generer_image_svg`` plutôt que
-    d'inventer un base64.
-    """
-
-    nom_fichier: str = Field(
-        min_length=1,
-        max_length=200,
-        description="Nom du fichier image, sans extension (elle vient du format réel).",
-    )
-    base64: str = Field(
-        min_length=1,
-        description=(
-            "Contenu de l'image encodé en base64 (PNG, JPEG, GIF ou WebP), avec "
-            "ou sans préfixe data:image/...;base64,"
-        ),
-    )
-    type_document: str = Field(
-        default="autre",
-        max_length=40,
-        description=(
-            "Type documentaire du dépôt (``autre`` par défaut ; un type métier "
-            "réel s'il s'agit d'un logo d'offre, d'un justificatif...)."
-        ),
-    )
-    ancre: TypeAncre | None = Field(
-        default=None,
-        description="Ancre métier réelle qui range l'image sous l'objet concerné.",
-    )
-    entity_id: UUID | None = Field(
-        default=None, description="Identifiant de l'objet de l'ancre (UUID réel)."
-    )
-    designation: str | None = Field(
-        default=None,
-        max_length=120,
-        description="Libellé repris dans les avertissements (« Figure 2 »).",
-    )
-
-
-class GenererImageSvgInput(BaseModel):
-    """Une image **dessinée en SVG** par un modèle qui n'émet pas de binaire.
-
-    Le serveur nettoie le SVG (mêmes règles que tout SVG d'agent) puis le
-    rasterise en PNG : l'utilisateur reçoit une image, jamais du balisage.
+    L'agent écrit une vraie page HTML — styles en ``<style>``, SVG inline,
+    images réelles en data URI — et le moteur la rend en PNG : grilles, flex,
+    dégradés, ombres, coins arrondis et typographie fonctionnent comme dans un
+    navigateur, sans navigateur. Aucun script n'est exécuté et aucune ressource
+    distante n'est chargée (les références http(s) sont retirées et signalées).
     """
 
     nom_fichier: str = Field(
@@ -1903,66 +1865,57 @@ class GenererImageSvgInput(BaseModel):
         max_length=200,
         description="Nom du fichier image, sans extension (le PNG est ajouté).",
     )
-    svg: str = Field(
+    html: str = Field(
         min_length=1,
-        max_length=200_000,
+        max_length=400_000,
         description=(
-            "Balisage SVG complet d'un seul dessin (balise <svg> avec viewBox) : "
-            "formes, textes, dégradés. Aucune référence distante ni script."
+            "Page HTML complète de l'affiche (doctype, <style>, contenu). Le CSS "
+            "est honoré : flexbox, grid, dégradés, ombres, transformations, "
+            "SVG inline, images en data URI. Pas de JavaScript, pas d'URL "
+            "distante. Hauteur libre : la page prend la hauteur de son contenu."
         ),
     )
-    type_document: str = Field(default="autre", max_length=40)
-    ancre: TypeAncre | None = Field(
-        default=None, description="Ancre métier réelle (au plus une)."
+    width: int = Field(
+        ge=240,
+        le=3_840,
+        description=(
+            "Largeur du rendu en pixels — **obligatoire** : le moteur n'a pas "
+            "de largeur par défaut. 1080 ou 1200 pour une affiche carrée, 1920 "
+            "pour un écran, 2480 pour un A4 à 300 dpi."
+        ),
     )
-    entity_id: UUID | None = Field(default=None)
-    designation: str | None = Field(default=None, max_length=120)
-
-
-class ComposerImageInput(BaseModel):
-    """Une image **composée par le serveur** à partir d'un contenu (INC-136).
-
-    L'agent fournit le contenu (surtitre, titre, sous-titre, points, pied) et le
-    serveur applique sa mise en page : marges, hiérarchie typographique, palette
-    contrastée. C'est la voie recommandée — la qualité ne dépend plus de la
-    capacité du modèle à écrire un beau SVG.
-    """
-
-    nom_fichier: str = Field(
-        min_length=1,
-        max_length=200,
-        description="Nom du fichier image, sans extension (le PNG est ajouté).",
-    )
-    titre: str = Field(
-        min_length=1,
-        max_length=160,
-        description="Sujet de l'image, en quelques mots (6 à 10 maximum).",
-    )
-    surtitre: str | None = Field(
+    height: int | None = Field(
         default=None,
-        max_length=60,
-        description="Étiquette courte en capitales au-dessus du titre (type, thème).",
+        ge=1,
+        le=10_000,
+        description=(
+            "Hauteur du rendu en pixels. **Omettre** pour une hauteur "
+            "automatique : le cadre suit le contenu au lieu de le rogner."
+        ),
     )
-    sous_titre: str | None = Field(
-        default=None,
-        max_length=240,
-        description="Précision d'une ou deux lignes sous le titre.",
+    scale: float = Field(
+        default=1.0,
+        ge=0.5,
+        le=3.0,
+        description=(
+            "Échelle du rendu. 1.0 pour la taille demandée, 2.0 pour un export "
+            "haute densité (dimensions doublées, fichier plus lourd)."
+        ),
     )
-    points: list[str] | None = Field(
+    images: list[ImageDocumentInput] | None = Field(
         default=None,
         max_length=6,
-        description="Puces courtes (une idée par puce, 6 au plus).",
-    )
-    pied: str | None = Field(
-        default=None,
-        max_length=120,
-        description="Mention de bas de page : source, date, contact.",
-    )
-    gabarit: Literal["carte", "banniere", "bandeau", "affiche"] = Field(
-        default="carte", description="Format de l'image (carré, 16:9, bandeau, A4)."
-    )
-    palette: Literal["carso", "clair", "institutionnel", "sable"] = Field(
-        default="carso", description="Palette contrastée imposée par le serveur."
+        description=(
+            "Images **du stockage CARSO** placées dans l'affiche. Écrire une "
+            "ancre dans le `html` — `<img data-image='id'>` ou "
+            "`<figure data-image='id'></figure>` — et déclarer ici la même "
+            "entrée avec son `document_id` (renvoyé par lire_image ou "
+            "lister_documents) ou son `chemin` logique. Le serveur résout "
+            "l'image avec le périmètre du compte, la réduit si elle dépasse "
+            "1600 px ou 1 Mio (réduction dite dans `avertissements`) et "
+            "l'embarque en data URI : ne jamais recopier de base64, ne jamais "
+            "donner un chemin absolu (le rendu n'ouvre aucun fichier)."
+        ),
     )
     type_document: str = Field(default="autre", max_length=40)
     ancre: TypeAncre | None = Field(
@@ -1977,7 +1930,8 @@ class VerifierImageSvgInput(BaseModel):
 
     Rasterise le SVG en mémoire et rend les défauts mesurables : texte hors
     cadre, police trop petite, contraste insuffisant, image uniforme. Rien n'est
-    déposé : l'agent corrige puis appelle ``generer_image_svg``.
+    déposé : l'agent corrige, puis intègre le SVG dans une affiche
+    (``generer_affiche``).
     """
 
     svg: str = Field(
