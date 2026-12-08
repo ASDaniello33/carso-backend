@@ -613,6 +613,15 @@ class MetadonneesDocumentMixin:
         courant = self._get(document_id)
         return self.documents.list_versions(courant.nom, courant.type_document)
 
+    def versions_par_nom(self, nom: str, type_document: str) -> list[Document]:
+        """Historique des versions d'un nom et d'un type (lecture pure).
+
+        Sert à retrouver la version courante d'un livrable **sur son
+        rattachement** : le nom seul ne suffit pas à identifier un livrable, deux
+        objets métier pouvant porter le même nom de document.
+        """
+        return self.documents.list_versions(nom, type_document)
+
     def obtenir(self, document_id: UUID) -> Document:
         """Charge un document (lecture pure)."""
         return self._get(document_id)

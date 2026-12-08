@@ -40,15 +40,44 @@ _ALIAS_TYPE_DOCUMENT: dict[str, str] = {
 }
 
 def _memes_ancres(document: Any, ancres: dict[str, UUID]) -> bool:
-    """Le document porte-t-il exactement le rattachement demandé ?
+    """Le document appartient-il au rattachement demandé ?
 
     Deux documents de même nom sur deux offres différentes sont deux documents
     distincts : versionner l'un depuis l'autre mélangerait deux dossiers.
+
+    La comparaison porte sur les ancres **demandées**, jamais sur l'absence des
+    autres : une pièce de session porte aussi la mission de cette session (ancre
+    complémentaire posée par le service). Exiger qu'elle n'ait *que* la session
+    faisait échouer toute révision d'une pièce de session — chaque correction
+    déposait « … (2).pdf », « … (3).pdf »…, toutes en v1 (constat du 08/12).
     """
-    for champ in _ANCRES.values():
-        if getattr(document, champ, None) != ancres.get(champ):
-            return False
-    return True
+    demandees = {champ: valeur for champ, valeur in ancres.items() if valeur is not None}
+    if not demandees:
+        # Dépôt sans ancre : seule une fiche elle aussi sans ancre est révisable.
+        return all(getattr(document, champ, None) is None for champ in _ANCRES.values())
+    return all(
+        getattr(document, champ, None) == valeur for champ, valeur in demandees.items()
+    )
+
+
+def _document_a_reviser(
+    service: Any, nom: str, type_document: str, ancres: dict[str, UUID]
+) -> Any:
+    """Version la plus récente du livrable **portant ce rattachement**.
+
+    Un nom de document n'est unique que par type : deux sessions peuvent porter
+    chacune leur « questionnaire.pdf ». Chercher la version courante sur le seul
+    nom pouvait donc tomber sur la pièce d'un autre objet et créer un doublon
+    au lieu de la réviser. L'historique est rendu du plus récent au plus ancien
+    par le service : le premier dont les ancres correspondent est la bonne.
+
+    Returns:
+        Le document à réviser, ou ``None`` si ce livrable n'existe pas encore.
+    """
+    for document in service.versions_par_nom(nom, type_document):
+        if _memes_ancres(document, ancres):
+            return document
+    return None
 
 def _kwargs_ancre(payload: dict[str, Any]) -> dict[str, UUID]:
     """Ancre réelle → FK. Ancre absente / nom inconnu / UUID manquant → {} (repli).

@@ -15,8 +15,8 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from pathlib import Path
-from uuid import uuid4
 from typing import Any
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import create_engine
@@ -95,6 +95,8 @@ def _generer(
     titre: str = "Offre technique lot 3",
     corps: str = _CORPS,
     format: str = "docx",
+    ancre: str | None = None,
+    entite_id: Any = None,
 ) -> dict[str, Any]:
     demande: dict[str, Any] = {
         "action": "generer",
@@ -107,7 +109,27 @@ def _generer(
     if organisation is not None:
         demande["ancre"] = "organisation"
         demande["entity_id"] = str(organisation.id)
+    elif ancre is not None:
+        demande["ancre"] = ancre
+        demande["entity_id"] = str(entite_id)
     return outils["generer_document_professionnel"].invoke(demande)
+
+
+def _session_de_formation(
+    session: Session, organisation: Organisation, *, reference: str = "M-001"
+) -> Any:
+    """Mission + sa session : c'est le rattachement des pièces de session."""
+    from app.domain.execution import Mission, SessionFormation
+
+    mission = Mission(
+        organisation_id=organisation.id, reference=reference, titre="Atelier"
+    )
+    session.add(mission)
+    session.flush()
+    session_formation = SessionFormation(mission_id=mission.id)
+    session.add(session_formation)
+    session.flush()
+    return session_formation
 
 
 def _section(outils: dict[str, Any], document_id: str, **demande: Any) -> dict[str, Any]:
@@ -287,6 +309,101 @@ def test_meme_nom_sur_deux_ancres_ne_fusionne_pas_les_versions(
     troisieme = _generer(outils, organisation=organisation)
     assert troisieme["ok"] is True, troisieme
     assert troisieme["version"] == 2
+
+
+def test_correction_d_une_piece_de_session_revise_au_lieu_de_dupliquer(
+    outils: dict[str, Any],
+    session: Session,
+    organisation: Organisation,
+    service: DocumentService,
+) -> None:
+    """Une pièce de session corrigée reste **une** série de versions.
+
+    Constat du 08/12 : sur la page d'une session, dix documents « questionnaire…
+    (2).pdf » … « … (10).pdf » tous en v1. La pièce porte deux ancres (sa session
+    **et** la mission de cette session, ancre complémentaire posée par le
+    service) ; la comparaison exigeait qu'elle n'ait que la session, donc la
+    révision échouait et chaque correction créait un nouveau document.
+    """
+    session_formation = _session_de_formation(session, organisation)
+    depot = _generer(
+        outils,
+        titre="Questionnaire participants",
+        format="pdf",
+        ancre="session",
+        entite_id=session_formation.id,
+    )
+    assert depot["ok"] is True, depot
+
+    courant = depot["document_id"]
+    for numero in range(2, 5):
+        correction = _section(
+            outils,
+            courant,
+            action="remplacer",
+            section_index=2,
+            contenu_html=f"<h1>1. Contexte</h1><p>Version {numero}.</p>",
+        )
+        assert correction["ok"] is True, correction
+        assert correction["version"] == numero, correction
+        assert correction["nom"] == depot["nom"], correction
+        assert correction["document_id"] != courant
+        courant = correction["document_id"]
+
+    versions = service.versions(UUID(depot["document_id"]))
+    assert [document.version for document in versions] == [4, 3, 2, 1]
+    assert {document.nom for document in versions} == {depot["nom"]}
+
+
+def test_correction_reste_sur_le_nom_reel_du_document(
+    outils: dict[str, Any],
+    session: Session,
+    organisation: Organisation,
+    service: DocumentService,
+) -> None:
+    """Corriger « … (2).pdf » révise CE document, sans en créer un troisième.
+
+    Deux sessions portent un questionnaire de même titre : le second dépôt est
+    renommé « (2) » par le service. La correction part du document réellement
+    visé, donc de son nom, et non d'un nom redéduit du titre.
+    """
+    premiere = _session_de_formation(session, organisation, reference="M-001")
+    seconde = _session_de_formation(session, organisation, reference="M-002")
+    premier = _generer(
+        outils,
+        titre="Questionnaire participants",
+        format="pdf",
+        ancre="session",
+        entite_id=premiere.id,
+    )
+    second = _generer(
+        outils,
+        titre="Questionnaire participants",
+        format="pdf",
+        ancre="session",
+        entite_id=seconde.id,
+    )
+    assert second["ok"] is True, second
+    assert second["nom"].endswith(" (2).pdf"), second
+
+    correction = _section(
+        outils,
+        second["document_id"],
+        action="remplacer",
+        section_index=2,
+        contenu_html="<h1>1. Contexte</h1><p>Contexte de la seconde session.</p>",
+    )
+    assert correction["ok"] is True, correction
+    assert correction["nom"] == second["nom"]
+    assert correction["version"] == 2
+
+    # Le premier document de l'autre session n'a pas bougé.
+    assert [
+        document.version for document in service.versions(UUID(premier["document_id"]))
+    ] == [1]
+    assert [
+        document.version for document in service.versions(UUID(second["document_id"]))
+    ] == [2, 1]
 
 
 def test_document_sans_source_refuse(outils: dict[str, Any]) -> None:

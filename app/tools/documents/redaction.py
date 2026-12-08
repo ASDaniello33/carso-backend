@@ -482,6 +482,11 @@ def _generer_professionnel(ctx: Any, payload: dict[str, Any]) -> dict[str, Any]:
         extension, _mime = _FORMATS[rendu.format]
     base = payload.get("nom_fichier") or payload["titre"]
     nom = slugifier(Path(str(base)).stem, "_")[:60] or "document"
+    if payload.get("nom_fichier_impose"):
+        # Correction par section : la version déposée reste celle du document
+        # corrigé, même quand son nom ne se déduit pas de son titre (nom fourni
+        # par l'agent à la génération, nom déjà suffixé « (2) »…).
+        nom = str(payload["nom_fichier_impose"])
 
     sortie = ctx.deposer(rendu.octets, {**payload, "nom_fichier": nom}, extension)
     documents: dict[str, Any] = {
@@ -1124,7 +1129,16 @@ def _modifier_section(ctx: Any, payload: dict[str, Any]) -> dict[str, Any]:
 
     corps = assembler(morceaux)
     sortie = _rendre_et_deposer_professionnel(ctx, 
-        {**meta, "format": format_document, "contenu_html": corps, "graphiques": graphiques}
+        {
+            **meta,
+            "format": format_document,
+            "contenu_html": corps,
+            "graphiques": graphiques,
+            # Le nom logique du document corrigé fait foi : une correction est
+            # une nouvelle version de CE document, jamais un nouveau fichier
+            # dont le nom se déduirait du titre.
+            "nom_fichier_impose": Path(document.nom).stem,
+        }
     )
     try:
         _ecrire_source(

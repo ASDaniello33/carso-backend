@@ -33,7 +33,11 @@ from uuid import UUID
 from app.application.dto import DocumentUploadInput
 from app.core.errors import ValidationError
 from app.domain.enums import StatutDocument, TypeDocument
-from app.tools.documents.ancrage import _kwargs_ancre, _memes_ancres, _type_depot
+from app.tools.documents.ancrage import (
+    _document_a_reviser,
+    _kwargs_ancre,
+    _type_depot,
+)
 from app.tools.documents.schemas import _ANCRES
 from app.tools.permissions import AgentIdentity, PermissionPolicy
 
@@ -173,12 +177,13 @@ class ContexteOutils:
         # **révisé**, pas dupliqué : c'est une NOUVELLE VERSION (v2, v3…). Sans
         # cela, chaque régénération butait sur « version 1 existe déjà » et
         # l'agent n'avait d'autre issue que de renommer le document à la main.
-        existant = service.derniere_version(nom, type_reel)
-        if (
-            existant is not None
-            and existant.statut
-            not in (StatutDocument.ARCHIVED.value, StatutDocument.SUPPRIME.value)
-            and _memes_ancres(existant, ancres)
+        # La version à réviser est cherchée **sur le rattachement** : une pièce
+        # de session porte aussi sa mission (ancre complémentaire), et deux
+        # objets peuvent porter un document de même nom.
+        existant = _document_a_reviser(service, nom, type_reel, ancres)
+        if existant is not None and existant.statut not in (
+            StatutDocument.ARCHIVED.value,
+            StatutDocument.SUPPRIME.value,
         ):
             document = service.remplacer_document(existant.id, entree)
             remplace: str | None = str(existant.id)
