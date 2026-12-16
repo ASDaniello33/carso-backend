@@ -392,8 +392,9 @@ def test_type_document_alias_profil_est_converti(
 ) -> None:
     """'offre_financiere' (profil) → type 'offre' : plus d'échec tool call.
 
-    Le document est **ancré** (organisation) : sans ancre, le service range le
-    dépôt sous ``non_classe`` par conception — ce que ce test ne mesurait pas.
+    Le document est **ancré** (organisation). Un document de type ``offre``
+    sans ancre est refusé depuis INC-192 : il partirait en ``non_classe`` et
+    n'apparaîtrait jamais sur la fiche de l'offre (test suivant).
     """
     outil = _tools(service)["generer_document_html"]
     sortie = outil.invoke(
@@ -404,6 +405,24 @@ def test_type_document_alias_profil_est_converti(
     # Le retour signale la conversion : le modèle s'aligne au coup suivant.
     assert "type_document_convertis" in sortie
     assert "offre" in sortie["type_document_convertis"]
+
+
+def test_document_offre_sans_ancre_est_refuse(service: DocumentService) -> None:
+    """Un livrable d'offre sans ancre n'apparaîtrait pas sur la fiche : refus explicite.
+
+    Constat en base (11/12) : ``offre_financiere_offre_fin_l2_tefiala_lot2.pdf``
+    déposé en ``non_classe``, aucun ``offre_id`` — donc invisible sur l'offre.
+    Le tool dit maintenant quoi faire au lieu de perdre le rattachement.
+    """
+    outil = _tools(service)["generer_document_html"]
+    sortie = outil.invoke(_payload(None, type_document="offre_financiere"))
+
+    assert sortie["ok"] is False
+    message = sortie["error"]["message"]
+    assert "sans rattachement" in message
+    assert "fiche de l'offre" in message
+    details = sortie["error"].get("details", {})
+    assert "ancre='offre'" in details.get("action", "")
 
 
 def test_type_document_inconnu_renvoie_une_erreur_pedagogique(

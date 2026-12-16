@@ -27,12 +27,17 @@ s'arrête, et l'information est renvoyée dans ``limites``.
 from __future__ import annotations
 
 import copy
+import logging
+import os
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from typing import Any
 
 from app.core.errors import ValidationError
 from app.documents.extraction.base import require_library
 from app.documents.styles import EMU_PAR_MM
+
+_logger = logging.getLogger(__name__)
 
 __all__ = [
     "structure_document",
@@ -583,46 +588,37 @@ def inspecter_pdf(chemin: Path, *, niveau: str = "resume") -> dict[str, Any]:
 def _analyser_pdf(chemin: Path, niveau: str, resultat: dict[str, Any]) -> dict[str, Any]:
     """Analyse pdfplumber : typographie, pages, tableaux, zones d'en-tête/pied."""
     try:
-        pdfplumber = require_library("pdfplumber")
+        require_library("pdfplumber")
     except Exception:
         resultat["limites"] = ["analyse_avancee_indisponible_pdfplumber_absent"]
         return {"pages": [], "typographie": {}, "zones_entete_pied": {}}
 
-    pages: list[dict[str, Any]] = []
     tailles: dict[str, int] = {}
     polices: dict[str, int] = {}
     entetes: dict[str, int] = {}
     pieds: dict[str, int] = {}
     limites: list[str] = list(resultat.get("limites", []))
+    nombre_pages = int(resultat.get("nb_pages") or 0)
     try:
-        with pdfplumber.open(str(chemin)) as document:
-            for index, page in enumerate(document.pages, start=1):
-                caracteres = page.chars or []
-                lignes = _lignes_pdf(page)
-                description: dict[str, Any] = {
-                    "numero": index,
-                    "largeur_pt": round(float(page.width), 2),
-                    "hauteur_pt": round(float(page.height), 2),
-                    "nb_caracteres": len(caracteres),
-                    "nb_lignes": len(lignes),
-                    "titres_probables": _titres_probables(lignes),
-                }
-                if niveau == "complet":
-                    description["texte"] = page.extract_text() or ""
-                if index <= ANALYSE_MAX_PAGES:
-                    description["nb_tableaux"] = len(page.find_tables())
-                    description["nb_images"] = len(page.images or [])
-                    for caractere in caracteres:
-                        taille = str(round(float(caractere.get("size") or 0), 1))
-                        tailles[taille] = tailles.get(taille, 0) + 1
-                        police = str(caractere.get("fontname") or "inconnue")
-                        polices[police] = polices.get(police, 0) + 1
-                    if lignes:
-                        entetes[lignes[0][1]] = entetes.get(lignes[0][1], 0) + 1
-                        pieds[lignes[-1][1]] = pieds.get(lignes[-1][1], 0) + 1
-                pages.append(description)
+        decrites = _decrire_pages_pdf(chemin, niveau, nombre_pages)
+    except ValidationError:
+        raise
     except Exception as exc:  # pragma: no cover - PDF exotique
         raise ValidationError("Analyse PDF impossible (fichier illisible)") from exc
+
+    pages: list[dict[str, Any]] = []
+    for entree in decrites:
+        pages.append(entree["description"])
+        for taille, nombre in entree["tailles"].items():
+            tailles[taille] = tailles.get(taille, 0) + nombre
+        for police, nombre in entree["polices"].items():
+            polices[police] = polices.get(police, 0) + nombre
+        entete = entree.get("entete")
+        if entete is not None:
+            entetes[entete] = entetes.get(entete, 0) + 1
+        pied = entree.get("pied")
+        if pied is not None:
+            pieds[pied] = pieds.get(pied, 0) + 1
 
     if len(pages) > ANALYSE_MAX_PAGES:
         limites.append(f"analyse_detaillee_limitee_a_{ANALYSE_MAX_PAGES}_pages")
@@ -635,6 +631,144 @@ def _analyser_pdf(chemin: Path, niveau: str, resultat: dict[str, Any]) -> dict[s
             "pied": [texte for texte, n in pieds.items() if n > 1],
         },
     }
+
+
+#: Nombre de pages à partir duquel l'analyse est répartie sur plusieurs
+#: processus. Mesuré sur un appel réel de ``get_document_structure`` (PDF RFP de
+#: 56 pages, 1,5 Mo) : **19,7 s** en séquentiel, **9,4 s** à quatre processus.
+#: Les threads n'apportent rien — pdfminer est du Python pur (mesuré : 40,7 s à
+#: huit threads), le parallélisme doit donc être par processus. En dessous de ce
+#: seuil, le démarrage des processus coûte plus que le travail évité.
+PDF_ANALYSE_PARALLELE_SEUIL = 20
+
+#: Processus de travail au plus. Quatre : au-delà, la machine sature (serveur,
+#: frontend et agents partagent les mêmes cœurs) pour un gain qui n'augmente
+#: plus — mesuré à 16,6 s à six processus contre 9,4 s à quatre.
+PDF_ANALYSE_PROCESSUS_MAX = 4
+
+
+def _bornes_tranches(nombre: int, parts: int) -> list[tuple[int, int]]:
+    """Découpe ``nombre`` pages en au plus ``parts`` tranches contiguës."""
+    if nombre <= 0 or parts <= 0:
+        return []
+    taille = -(-nombre // parts)
+    return [(debut, min(nombre, debut + taille)) for debut in range(0, nombre, taille)]
+
+
+def _decrire_page_pdf(
+    page: Any, numero: int, niveau: str, detaillee: bool
+) -> dict[str, Any]:
+    """Description d'une page **et** sa contribution aux compteurs globaux.
+
+    Le retour est fait de valeurs simples (dict, str, int) : il traverse une
+    frontière de processus sans perdre d'information, et la page elle-même (un
+    objet pdfplumber) ne quitte jamais le processus qui l'a ouverte.
+    """
+    caracteres = page.chars or []
+    lignes = _lignes_pdf(page)
+    description: dict[str, Any] = {
+        "numero": numero,
+        "largeur_pt": round(float(page.width), 2),
+        "hauteur_pt": round(float(page.height), 2),
+        "nb_caracteres": len(caracteres),
+        "nb_lignes": len(lignes),
+        "titres_probables": _titres_probables(lignes),
+    }
+    if niveau == "complet":
+        description["texte"] = page.extract_text() or ""
+    entree: dict[str, Any] = {
+        "description": description,
+        "tailles": {},
+        "polices": {},
+        "entete": None,
+        "pied": None,
+    }
+    if not detaillee:
+        return entree
+    description["nb_tableaux"] = len(page.find_tables())
+    description["nb_images"] = len(page.images or [])
+    for caractere in caracteres:
+        taille = str(round(float(caractere.get("size") or 0), 1))
+        entree["tailles"][taille] = entree["tailles"].get(taille, 0) + 1
+        police = str(caractere.get("fontname") or "inconnue")
+        entree["polices"][police] = entree["polices"].get(police, 0) + 1
+    if lignes:
+        entree["entete"] = lignes[0][1]
+        entree["pied"] = lignes[-1][1]
+    return entree
+
+
+def _analyser_tranche_pdf(arguments: tuple[str, str, int, int]) -> list[dict[str, Any]]:
+    """Décrit une tranche de pages (point d'entrée d'un processus de travail).
+
+    Le fichier est ouvert **une fois** par tranche : rouvrir un PDF de 1,5 Mo
+    par page coûtait plus que le travail lui-même (mesuré : 21,6 s pour 56
+    ouvertures contre 19,7 s avec une seule).
+    """
+    chemin, niveau, debut, fin = arguments
+    pdfplumber = require_library("pdfplumber")
+    with pdfplumber.open(chemin) as document:
+        return [
+            _decrire_page_pdf(
+                document.pages[position],
+                position + 1,
+                niveau,
+                position + 1 <= ANALYSE_MAX_PAGES,
+            )
+            for position in range(debut, fin)
+        ]
+
+
+def _decrire_pages_pdf(
+    chemin: Path, niveau: str, nombre_pages: int
+) -> list[dict[str, Any]]:
+    """Décrit toutes les pages du PDF, dans l'ordre du document.
+
+    Un PDF long est réparti sur plusieurs processus quand c'est possible ; tout
+    échec de ce chemin revient à l'analyse séquentielle, qui donne **le même
+    résultat** — le parallélisme change la durée, jamais la structure rendue.
+    """
+    paralleles = _decrire_pages_pdf_parallele(chemin, niveau, nombre_pages)
+    if paralleles is not None and len(paralleles) == nombre_pages:
+        return paralleles
+    pdfplumber = require_library("pdfplumber")
+    with pdfplumber.open(str(chemin)) as document:
+        return [
+            _decrire_page_pdf(page, numero, niveau, numero <= ANALYSE_MAX_PAGES)
+            for numero, page in enumerate(document.pages, start=1)
+        ]
+
+
+def _decrire_pages_pdf_parallele(
+    chemin: Path, niveau: str, nombre_pages: int
+) -> list[dict[str, Any]] | None:
+    """Analyse multi-processus, ou ``None`` pour laisser faire le séquentiel."""
+    if nombre_pages < PDF_ANALYSE_PARALLELE_SEUIL:
+        return None
+    processeurs = os.cpu_count() or 1
+    parts = min(PDF_ANALYSE_PROCESSUS_MAX, processeurs - 1)
+    if parts < 2:
+        return None
+    tranches = _bornes_tranches(nombre_pages, parts)
+    try:
+        with ProcessPoolExecutor(max_workers=parts) as pool:
+            blocs = list(
+                pool.map(
+                    _analyser_tranche_pdf,
+                    [(str(chemin), niveau, debut, fin) for debut, fin in tranches],
+                )
+            )
+    except Exception as exc:  # noqa: BLE001 - repli explicite, jamais silencieux
+        # Un hôte qui refuse les processus (bac à sable, mémoire, permission) ne
+        # doit pas casser la lecture : on le dit et on refait en séquentiel.
+        _logger.warning(
+            "Analyse PDF en parallèle indisponible (%s) : repli sur l'analyse "
+            "séquentielle (%d pages)",
+            exc,
+            nombre_pages,
+        )
+        return None
+    return [entree for bloc in blocs for entree in bloc]
 
 
 def _lignes_pdf(page: Any) -> list[tuple[float, str]]:

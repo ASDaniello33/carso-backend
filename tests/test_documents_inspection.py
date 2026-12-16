@@ -245,3 +245,106 @@ def test_structure_document_reutilise_l_inspection(
 
     premier["format"] = "altéré"
     assert inspection.structure_document(docx_riche)["format"] == "docx"
+
+
+class _PoolEnMemoire:
+    """Remplace ``ProcessPoolExecutor`` : exécute le travail dans le test.
+
+    Aucun processus n'est lancé pendant la suite (rapide, portable, pas de
+    ré-import du module principal), mais le code testé emprunte exactement le
+    même chemin : découpage en tranches, collecte, mise dans l'ordre.
+    """
+
+    def __init__(self, max_workers: int | None = None) -> None:
+        self.max_workers = max_workers
+
+    def __enter__(self) -> _PoolEnMemoire:
+        return self
+
+    def __exit__(self, *arguments: object) -> bool:
+        return False
+
+    def map(self, fonction, iterable):  # noqa: ANN001 - signature du pool
+        return [fonction(argument) for argument in iterable]
+
+
+class _PoolEnPanne:
+    def __init__(self, max_workers: int | None = None) -> None:
+        self.max_workers = max_workers
+
+    def __enter__(self) -> _PoolEnPanne:
+        raise OSError("processus interdits sur cet hôte")
+
+    def __exit__(self, *arguments: object) -> bool:
+        return False
+
+
+def _activer_parallele(monkeypatch: pytest.MonkeyPatch, pool: type) -> None:
+    import app.documents.inspection as inspection
+
+    monkeypatch.setattr(inspection, "PDF_ANALYSE_PARALLELE_SEUIL", 1)
+    monkeypatch.setattr(inspection.os, "cpu_count", lambda: 8)
+    monkeypatch.setattr(inspection, "ProcessPoolExecutor", pool)
+
+
+def test_decoupage_en_tranches_couvre_toutes_les_pages() -> None:
+    """Chaque page appartient à une tranche, une seule, dans l'ordre."""
+    import app.documents.inspection as inspection
+
+    for nombre in (0, 1, 5, 20, 23, 56, 57):
+        tranches = inspection._bornes_tranches(nombre, 4)
+        couvertes = [
+            page for debut, fin in tranches for page in range(debut, fin)
+        ]
+        assert couvertes == list(range(nombre))
+
+
+def test_analyse_parallele_rend_la_meme_structure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Le parallélisme change la durée, jamais le document décrit."""
+
+    document = write(tmp_path / "trois_pages.pdf", build_pdf_stylise(pages=3))
+    sequentiel = inspecter_pdf(document, niveau="complet")
+
+    _activer_parallele(monkeypatch, _PoolEnMemoire)
+    parallele = inspecter_pdf(document, niveau="complet")
+
+    assert parallele == sequentiel
+    assert len(parallele["pages"]) == 3
+
+
+def test_analyse_parallele_indisponible_revient_au_sequentiel(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Un hôte qui refuse les processus lit quand même : repli dit, pas muet."""
+    import logging
+
+    import app.documents.inspection as inspection
+
+    document = write(tmp_path / "trois_pages.pdf", build_pdf_stylise(pages=3))
+    attendu = inspecter_pdf(document)
+
+    _activer_parallele(monkeypatch, _PoolEnPanne)
+    with caplog.at_level(logging.WARNING, logger=inspection.__name__):
+        obtenu = inspecter_pdf(document)
+
+    assert obtenu == attendu
+    assert "repli sur l'analyse séquentielle" in caplog.text
+
+
+def test_un_seul_processus_ne_declenche_pas_le_parallele(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Sur un hôte à un cœur, rien n'est lancé (aucun gain à espérer)."""
+    import app.documents.inspection as inspection
+
+    document = write(tmp_path / "trois_pages.pdf", build_pdf_stylise(pages=3))
+    monkeypatch.setattr(inspection, "PDF_ANALYSE_PARALLELE_SEUIL", 1)
+    monkeypatch.setattr(inspection.os, "cpu_count", lambda: 1)
+    monkeypatch.setattr(
+        inspection,
+        "ProcessPoolExecutor",
+        lambda **_: pytest.fail("aucun processus ne doit être créé"),
+    )
+    assert inspecter_pdf(document)["nb_pages"] == 3

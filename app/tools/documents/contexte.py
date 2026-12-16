@@ -166,6 +166,25 @@ class ContexteOutils:
             "revision_imposee": int(imposee) if imposee is not None else None,
         }
         ancres = _kwargs_ancre(payload)
+        # Un document d'**offre** sans ancre n'a aucune chance d'apparaître sur la
+        # fiche de l'offre : le service le range en ``non_classe``, et la fiche ne
+        # lit que ``GET /documents?offre_id=<id>``. Constaté en base :
+        # ``offre_financiere_offre_fin_l2_tefiala_lot2.pdf`` déposé sans
+        # ``offre_id``. Le refus est explicite plutôt qu'un livrable invisible.
+        if not ancres and type_depot == TypeDocument.OFFRE.value:
+            raise ValidationError(
+                "Document de type 'offre' sans rattachement : il partirait en "
+                "'non_classe' et n'apparaîtrait jamais sur la fiche de l'offre.",
+                details={
+                    "action": (
+                        "Trouver l'offre (page ouverte ou search_offres), puis "
+                        "recopier son UUID : `ancre='offre'` et "
+                        "`entity_id=<uuid réel>`. Pour un document hors dossier "
+                        "d'offre, utiliser le type 'autre'."
+                    ),
+                    "type_document": type_depot,
+                },
+            )
         kwargs_dto.update(ancres)
         entree = DocumentUploadInput(**kwargs_dto)
         # Un document sans ancre est enregistré par le service sous le type

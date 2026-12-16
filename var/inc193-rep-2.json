@@ -1,0 +1,1 @@
+{"threadId":"inc193-repetition-2","runId":"inc193-repetition-run-2","state":{},"messages":[{"id":"inc193-repetition-msg-2","role":"user","content":"Appelle l.outil get_document_structure avec document_id=25306e74-ff2b-4479-905a-6c40b28cca2a, puis dis-moi seulement le nombre de pages. N appelle aucun autre outil."}],"tools":[],"context":[],"forwardedProps":{}}

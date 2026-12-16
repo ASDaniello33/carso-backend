@@ -80,11 +80,16 @@ def _document_a_reviser(
     return None
 
 def _kwargs_ancre(payload: dict[str, Any]) -> dict[str, UUID]:
-    """Ancre réelle → FK. Ancre absente / nom inconnu / UUID manquant → {} (repli).
+    """Ancre réelle → FK. Ancre omise → {} ; ancre déclarée sans identifiant → erreur.
 
     Un nom d'ancre hors vocabulaire reste une erreur : ce n'est pas un oubli,
-    c'est une valeur inventée. Un UUID manquant ou une ancre omise n'en est pas
-    une — le service range alors dans le dossier de travail du compte.
+    c'est une valeur inventée.
+
+    Une ancre **déclarée** sans ``entity_id`` exploitable ne se replie plus en
+    silence : le document partait alors en ``non_classe``, sans rattachement, et
+    n'apparaissait jamais sur la fiche de l'objet (constaté sur une offre
+    financière générée, absente de la page de l'offre). L'erreur dit quoi faire
+    — recopier l'UUID réel, ou omettre l'ancre pour un document hors objet.
     """
     brute = payload.get("ancre")
     if brute is None:
@@ -98,12 +103,37 @@ def _kwargs_ancre(payload: dict[str, Any]) -> dict[str, UUID]:
         )
     identifiant = payload.get("entity_id")
     if identifiant is None or not str(identifiant).strip():
-        return {}
+        raise ValidationError(
+            f"Ancre « {ancre} » déclarée sans entity_id : le document partirait "
+            "sans rattachement (non_classe) et n'apparaîtrait pas sur la fiche "
+            "de l'objet.",
+            details={
+                "ancre": ancre,
+                "action": (
+                    "Recopier l'UUID réel de l'objet dans `entity_id` (jamais "
+                    "l'inventer) ; pour un document sans objet métier, omettre "
+                    "aussi `ancre`."
+                ),
+            },
+        )
     try:
         return {_ANCRES[ancre]: UUID(str(identifiant).strip())}
     except ValueError:
-        # UUID inventé / mal formé : on ne l'écrit pas, le service replie.
-        return {}
+        # UUID inventé / mal formé : l'écrire violerait la clé étrangère, et le
+        # repli silencieux perdait le rattachement. L'erreur nomme la valeur.
+        raise ValidationError(
+            f"entity_id n'est pas un UUID valide : {identifiant!r} — le document "
+            "ne peut pas être rattaché.",
+            details={
+                "ancre": ancre,
+                "entity_id": str(identifiant),
+                "action": (
+                    "Recopier l'identifiant réel rendu par la lecture de l'objet ; "
+                    "pour un document sans objet métier, omettre `ancre` et "
+                    "`entity_id`."
+                ),
+            },
+        )
 
 def _format_depot(demande: Any) -> str:
     """Format de dépôt normalisé, ou erreur explicite listant les formats valides."""
