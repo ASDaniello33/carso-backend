@@ -109,6 +109,10 @@ DEFINITION = AgentDefinition(
         # jamais approuvé. La voie HTML libre (`generer_document`) reste aux
         # agents producteurs (générateur, RH, assistant, statistique, personnel).
         "generer_document_professionnel",
+        # Correction d'une section du livrable qu'il vient de produire : le
+        # reste du document est conservé. Sans cet outil, une faute obligeait à
+        # tout régénérer (temps et jetons perdus).
+        "modifier_section_document",
         # Image (INC-135) : l'image réelle en base64 quand le modèle en émet,
         # sinon un SVG rasterisé — même dépôt en proposition, affichage en chat.
         "generer_affiche",
@@ -130,7 +134,12 @@ DEFINITION = AgentDefinition(
     output_schema_name="GeneralistAnswer",
     # L'agent lit des DOCX/PDF et produit un livrable professionnel : il lui
     # manquait les guides correspondants (lecture fine, génération).
-    skills=("pdf-officiels", "docx-officiels", "generation-document"),
+    skills=(
+        "pdf-officiels",
+        "docx-officiels",
+        "generation-document",
+        "design-anthropic",
+    ),
     hitl_scenarios=SCENARIOS_HITL,
 )
 

@@ -168,7 +168,13 @@ def _brouillon_finaliser(ctx: Any, payload: dict[str, Any]) -> dict[str, Any]:
         **etat["meta"],
         **{
             cle: payload[cle]
-            for cle in ("graphiques", "images", "css_supplementaire")
+            for cle in (
+        "graphiques",
+        "illustrations",
+        "images",
+        "css_supplementaire",
+        "modele_image_id",
+    )
             if payload.get(cle) is not None
         },
     }
@@ -209,9 +215,12 @@ _CLES_BROUILLON = (
     # Sans cette clé, la finalisation les perdait silencieusement et le
     # classeur sortait sans aucun graphique, ancres vides.
     "graphiques",
+    "illustrations",
     # Une ancre <figure data-image> vit dans une partie : sa référence se
     # déclare à l'ouverture (ou à la finalisation) et suit le brouillon.
     "images",
+    # Image modèle dont le design (palette, CSS) est copié à la finalisation.
+    "modele_image_id",
     "type_document",
     "ancre",
     "entity_id",

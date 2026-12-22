@@ -535,7 +535,7 @@ def test_render_document_produit_les_pages(
     assert sortie["ok"] is True
     assert sortie["nb_pages"] >= 1
     assert sortie["pages"] == list(range(1, sortie["nb_pages_rendues"] + 1))
-    assert "afficher_apercu_document" in sortie["message"]
+    assert "Aperçu prêt" in sortie["message"]
 
     # Chaque page est réellement servie par la couche de service (route HTTP).
     nom, chemin = service.chemin_page_apercu(_uuid(document_id), 1)
@@ -672,7 +672,7 @@ def test_structure_d_un_gros_document_reste_dans_le_budget(
 
 
 def _uuid(valeur: Any) -> Any:
-    from uuid import UUID, uuid4
+    from uuid import UUID
 
     return UUID(str(valeur))
 
@@ -711,7 +711,7 @@ def test_generer_document_accepte_le_spec_riche(service: DocumentService) -> Non
         {
             "format": "docx",
             "nom_fichier": "offre_riche.docx",
-            "type_document": "offre",
+            "type_document": "autre",
             "propose_par": "agent_generateur_offre",
             "document_spec": spec,
         }

@@ -15,16 +15,14 @@ il est signalé par ``verification.py`` ou refusé explicitement.
 
 from __future__ import annotations
 
-import html
 from dataclasses import dataclass, field
-from string import Template
 from typing import Any, Literal
 
-from bs4 import BeautifulSoup, Tag
+from bs4 import BeautifulSoup, NavigableString, Tag
 
 from app.core.errors import ValidationError
 
-from .themes import BORDURE, CALLOUT_VARIANTES, MUTED, TEXTE, Theme, get_theme
+from .themes import CALLOUT_VARIANTES, TEXTE, Theme, get_theme
 
 __all__ = [
     "Bloc",
@@ -32,8 +30,10 @@ __all__ = [
     "Figure",
     "MAX_DIAPOSITIVES",
     "Tableau",
-    "construire_html_diapositives",
+    "couleur_texte_lisible",
     "lire_presentation",
+    "luminance_couleur",
+    "luminance_image",
     "verifier_presentation",
 ]
 
@@ -75,15 +75,25 @@ class Bloc:
 
     genre: GenreBloc
     texte: str = ""
+    titre: str = ""
     variante: str = ""
     items: tuple[str, ...] = ()
     kpis: tuple[tuple[str, str], ...] = ()
     tableau: Tableau | None = None
+    fond_encadre: str = ""
+    bordure_encadre: str = ""
+    couleur_encadre: str = ""
 
 
 @dataclass(frozen=True, slots=True)
 class Diapositive:
-    """Une diapositive interprétée."""
+    """Une diapositive interprétée.
+
+    Les champs de style (``fond``, ``couleur_texte``, ``image_fond``,
+    ``police``) viennent de l'attribut ``style=`` de la section : ils laissent
+    l'agent donner à chaque diapositive sa propre ambiance au lieu de répéter
+    le même gabarit.
+    """
 
     titre: str = ""
     surtitre: str = ""
@@ -94,6 +104,17 @@ class Diapositive:
     est_titre: bool = False
     sous_titre: str = ""
     meta: str = ""
+    fond: str = ""
+    couleur_texte: str = ""
+    image_fond: str = ""
+    police: str = ""
+    transition: str = ""
+    transition_vitesse: str = ""
+    animation: str = ""
+    animation_declencheur: str = ""
+    animation_duree_ms: int = 0
+    animation_delai_ms: int = 0
+    animation_stagger_ms: int = 0
 
 
 # --------------------------------------------------------------------------- lecture
@@ -108,6 +129,190 @@ def _texte(el: Tag | None) -> str:
     if el is None:
         return ""
     return " ".join(el.get_text(" ", strip=True).split())
+
+
+def _style_section(section: Tag) -> dict[str, str]:
+    """Lit ``background-color``, ``color``, ``background-image`` et la police.
+
+    Les couleurs sont acceptées en hexadécimal, rgb() ou nommées ; une valeur
+    illisible est ignorée (le thème reprend ses droits) sans faire échouer le
+    deck.
+    """
+    from .css_agent import normaliser_couleur, normaliser_famille_police, parse_declarations
+
+    declarations = parse_declarations(str(section.get("style") or ""))
+    resultat: dict[str, str] = {}
+    fond = normaliser_couleur(
+        declarations.get("background-color")
+        or declarations.get("background")
+        or ""
+    )
+    if fond:
+        resultat["fond"] = fond
+    couleur = normaliser_couleur(declarations.get("color") or "")
+    if couleur:
+        resultat["couleur_texte"] = couleur
+    brut_image = declarations.get("background-image") or declarations.get("background") or ""
+    import re
+
+    m = re.search(r"url\(\s*['\"]?(.*?)['\"]?\s*\)", brut_image, re.I | re.S)
+    if m and m.group(1).strip():
+        resultat["image_fond"] = m.group(1).strip()
+    police = normaliser_famille_police(declarations.get("font-family") or "")
+    if police:
+        resultat["police"] = police
+    return resultat
+
+
+def luminance_couleur(couleur: str) -> float | None:
+    """Luminance d'une couleur ``#rrggbb`` (0 = noir, 255 = blanc)."""
+    hexa = (couleur or "").strip().lstrip("#")
+    if len(hexa) != 6:
+        return None
+    try:
+        r, g, b = int(hexa[0:2], 16), int(hexa[2:4], 16), int(hexa[4:6], 16)
+    except ValueError:
+        return None
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def luminance_image(source: str, base_dir: Any = None) -> float | None:
+    """Luminance moyenne d'une image de fond (data URI ou fichier), sinon ``None``."""
+    import base64
+    import io
+    from pathlib import Path
+
+    from PIL import Image
+
+    brut = (source or "").strip()
+    if not brut:
+        return None
+    try:
+        if brut.startswith("data:image"):
+            donnees = base64.b64decode(brut.split(",", 1)[1])
+        else:
+            chemin = Path(brut)
+            if not chemin.is_absolute():
+                if base_dir is None:
+                    return None
+                chemin = Path(base_dir) / chemin
+            if not chemin.is_file():
+                return None
+            donnees = chemin.read_bytes()
+        with Image.open(io.BytesIO(donnees)) as image:
+            rgba = image.convert("RGBA")
+            aplat = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+            aplat.alpha_composite(rgba)
+            pixels = list(aplat.convert("L").resize((8, 8)).tobytes())
+        return sum(pixels) / len(pixels)
+    except Exception:  # noqa: BLE001 - image illisible : pas de déduction
+        return None
+
+
+def couleur_texte_lisible(
+    couleur_fond: str = "", image_fond: str = "", base_dir: Any = None
+) -> str:
+    """Couleur de texte lisible sur le fond de la diapositive (``""`` sans fond).
+
+    Une diapositive portant une image de fond sombre sans ``color`` explicite
+    recevait un texte sombre : le titre disparaissait sur la couverture. La
+    luminosité réelle du fond décide (blanc sur fond sombre).
+    """
+    luminance = luminance_couleur(couleur_fond) if couleur_fond else None
+    if luminance is None and image_fond:
+        luminance = luminance_image(image_fond, base_dir)
+    if luminance is None:
+        return ""
+    return "#FFFFFF" if luminance < 128 else TEXTE
+
+
+def _couleur_encadre(valeur: Any) -> str:
+    import re
+
+    from .css_agent import normaliser_couleur
+
+    brut = str(valeur or "").strip()
+    if re.fullmatch(r"[0-9a-fA-F]{6}", brut):
+        brut = "#" + brut
+    return normaliser_couleur(brut) or ""
+
+
+def _style_encadre(el: Tag, resolveur: Any | None) -> dict[str, str]:
+    """Couleurs CSS explicites d'un encadré (`.callout`, `.callout.success`, style=)."""
+    if resolveur is None:
+        return {}
+    st = resolveur.style(el)
+    if not st:
+        return {}
+    explicites = st.get("_explicites") or set()
+    resultat: dict[str, str] = {}
+    if resolveur.explicite(st, "background-color"):
+        fond = _couleur_encadre(st.get("background-color"))
+        if fond:
+            resultat["fond_encadre"] = fond
+    if "color" in explicites:
+        couleur = _couleur_encadre(st.get("color"))
+        if couleur:
+            resultat["couleur_encadre"] = couleur
+    if resolveur.explicite(st, "border"):
+        bord = st.get("border") or {}
+        gauche = bord.get("left") if isinstance(bord, dict) else None
+        couleur = ""
+        if isinstance(gauche, dict):
+            couleur = _couleur_encadre(gauche.get("color"))
+        if not couleur:
+            declarations = st.get("_declarations") or {}
+            couleur = _couleur_encadre(declarations.get("border-left-color"))
+            if not couleur:
+                for jeton in str(declarations.get("border-left") or "").split():
+                    couleur = _couleur_encadre(jeton)
+                    if couleur:
+                        break
+        if couleur:
+            resultat["bordure_encadre"] = couleur
+    return resultat
+
+
+def _animation_section(section: Tag) -> dict[str, Any]:
+    """Lit les attributs d'animation/transition d'une section (data-*)."""
+
+    def _attribut(*noms: str) -> str:
+        for nom in noms:
+            valeur = section.get(nom)
+            if valeur is not None and str(valeur).strip():
+                return str(valeur).strip()
+        return ""
+
+    def _entier(valeur: str, defaut: int) -> int:
+        try:
+            return max(0, int(float(valeur)))
+        except (TypeError, ValueError):
+            return defaut
+
+    resultat: dict[str, Any] = {}
+    transition = _attribut("data-transition", "transition").lower()
+    if transition:
+        resultat["transition"] = transition
+        vitesse = _attribut("data-transition-speed", "data-transition-vitesse").lower()
+        if vitesse:
+            resultat["transition_vitesse"] = vitesse
+    animation = _attribut("data-animation").lower()
+    if animation:
+        resultat["animation"] = animation
+        resultat["animation_declencheur"] = (
+            _attribut("data-animation-trigger", "data-animation-declencheur").lower()
+            or "auto"
+        )
+        resultat["animation_duree_ms"] = _entier(
+            _attribut("data-animation-duration", "data-animation-duree"), 500
+        )
+        resultat["animation_delai_ms"] = _entier(
+            _attribut("data-animation-delay", "data-animation-delai"), 0
+        )
+        resultat["animation_stagger_ms"] = _entier(
+            _attribut("data-animation-stagger"), 150
+        )
+    return resultat
 
 
 def _tableau(el: Tag) -> Tableau | None:
@@ -165,9 +370,69 @@ def _figure(el: Tag) -> Figure | None:
     return Figure(src=str(image.get("src") or "").strip(), libelle=_texte(legende))
 
 
-def _parcourir(el: Tag, blocs: list[Bloc], diapositive: dict[str, Any]) -> None:
+def _carte_kpi(el: Tag) -> tuple[str, str] | None:
+    """Un chiffre clé écrit en carte HTML : ``.valeur`` + ``.libelle``."""
+    valeur = el.find(class_="valeur") or el.find(class_="kpi-value")
+    if valeur is None:
+        return None
+    libelle = el.find(class_="libelle") or el.find(class_="kpi-label")
+    return _texte(valeur), _texte(libelle)
+
+
+def _cartes_kpi(el: Tag) -> tuple[tuple[str, str], ...]:
+    """Cartes ``div.kpi`` d'un conteneur (``.kpi-ligne``) → chiffres clés natifs.
+
+    L'agent écrit souvent ses chiffres clés en cartes flex (``<div class="kpi">
+    <span class="valeur">4</span><span class="libelle">Lots</span></div>``)
+    plutôt qu'en ``table.kpi`` : sans cette lecture, chaque carte devenait un
+    encadré et le bandeau de chiffres disparaissait.
+    """
+    cartes: list[tuple[str, str]] = []
+    for enfant in el.find_all("div", recursive=False):
+        if "kpi" not in _classes(enfant):
+            continue
+        carte = _carte_kpi(enfant)
+        if carte is not None:
+            cartes.append(carte)
+    return tuple(cartes)
+
+
+def _encadre_titre_et_texte(el: Tag) -> tuple[str, str]:
+    """Titre (premier h2/h3/h4) et corps d'une boîte HTML.
+
+    Une boîte ``<div class="boite"><h2>Qui, quoi, où</h2><p>…</p></div>``
+    garde son titre : le texte concaténé le fondait dans le paragraphe.
+    """
+    titre_el = el.find(["h2", "h3", "h4"])
+    if titre_el is None:
+        return "", _texte(el)
+    morceaux: list[str] = []
+    for enfant in el.children:
+        if isinstance(enfant, NavigableString):
+            texte = " ".join(str(enfant).split())
+            if texte:
+                morceaux.append(texte)
+        elif isinstance(enfant, Tag):
+            if enfant is titre_el or any(
+                noeud is titre_el for noeud in enfant.descendants
+            ):
+                continue
+            texte = _texte(enfant)
+            if texte:
+                morceaux.append(texte)
+    return _texte(titre_el), " ".join(morceaux).strip()
+
+
+def _parcourir(
+    el: Tag, blocs: list[Bloc], diapositive: dict[str, Any], resolveur: Any | None = None
+) -> None:
     """Parcourt les enfants d'une section et remplit blocs + champs simples."""
     for enfant in el.children:
+        if isinstance(enfant, NavigableString):
+            texte_direct = " ".join(str(enfant).split())
+            if texte_direct:
+                blocs.append(Bloc("paragraphe", texte=texte_direct))
+            continue
         if not isinstance(enfant, Tag):
             continue
         classes = _classes(enfant)
@@ -219,9 +484,48 @@ def _parcourir(el: Tag, blocs: list[Bloc], diapositive: dict[str, Any]) -> None:
             diapositive["notes"] = (diapositive["notes"] + " " + _texte(enfant)).strip()
         elif "callout" in classes or nom == "blockquote":
             variante = next((v for v in CALLOUT_VARIANTES if v in classes), "")
-            blocs.append(Bloc("encadre", texte=_texte(enfant), variante=variante))
+            titre, texte = _encadre_titre_et_texte(enfant)
+            blocs.append(
+                Bloc(
+                    "encadre",
+                    texte=texte,
+                    titre=titre,
+                    variante=variante,
+                    **_style_encadre(enfant, resolveur),
+                )
+            )
         elif nom in ("div", "section", "article", "main", "header", "footer"):
-            _parcourir(enfant, blocs, diapositive)
+            if "lead" in classes and not diapositive["lead"]:
+                diapositive["lead"] = _texte(enfant)
+                continue
+            # Cartes de chiffres clés (div.kpi avec .valeur/.libelle) :
+            # rendues en bandeau natif, comme un table.kpi.
+            if "kpi" in classes:
+                carte = _carte_kpi(enfant)
+                if carte is not None:
+                    blocs.append(Bloc("kpi", kpis=(carte,)))
+                    continue
+            cartes = _cartes_kpi(enfant)
+            if cartes:
+                blocs.append(Bloc("kpi", kpis=cartes))
+                continue
+            # Conteneur div stylé (carte, panneau, boîte) : une boîte native
+            # avec le texte et les couleurs CSS, sans perdre le contenu.
+            styles_conteneur = (
+                _style_encadre(enfant, resolveur) if nom == "div" else {}
+            )
+            titre_boite, texte_boite = _encadre_titre_et_texte(enfant)
+            if (
+                (styles_conteneur.get("fond_encadre") or styles_conteneur.get("bordure_encadre"))
+                and texte_boite
+                and not enfant.find(["table", "figure", "ul", "ol"])
+                and not enfant.find(class_="callout")
+            ):
+                blocs.append(
+                    Bloc("encadre", texte=texte_boite, titre=titre_boite, **styles_conteneur)
+                )
+                continue
+            _parcourir(enfant, blocs, diapositive, resolveur)
 
 
 def _sections_racines(soup: BeautifulSoup) -> list[Tag]:
@@ -243,7 +547,9 @@ def _sections_racines(soup: BeautifulSoup) -> list[Tag]:
     ]
 
 
-def lire_presentation(corps: str) -> tuple[Diapositive, ...]:
+def lire_presentation(
+    corps: str, *, css: str | None = None, theme: str | Theme = "corporate"
+) -> tuple[Diapositive, ...]:
     """Interprète le corps HTML en diapositives.
 
     Raises:
@@ -251,6 +557,12 @@ def lire_presentation(corps: str) -> tuple[Diapositive, ...]:
             ``MAX_DIAPOSITIVES`` diapositives. Le message donne le contrat attendu.
     """
     soup = BeautifulSoup(corps or "", "html.parser")
+    # Toujours résoudre les styles : les attributs ``style=`` d'un callout ou
+    # d'un conteneur div doivent être lus même sans balise <style>.
+    from .resolveur_css import ResolveurCSS
+
+    resolveur = ResolveurCSS(css or "", get_theme(theme))
+    resolveur.enregistrer(soup)
     sections = _sections_racines(soup)
     if not sections:
         raise ValidationError(
@@ -272,6 +584,10 @@ def lire_presentation(corps: str) -> tuple[Diapositive, ...]:
         classes = _classes(section)
         if "cover" in classes:
             titre_el = section.find(class_="cover-title") or section.find("h1")
+            styles_section = {
+                **_style_section(section),
+                **_animation_section(section),
+            }
             diapositives.append(
                 Diapositive(
                     titre=_texte(titre_el),
@@ -279,12 +595,14 @@ def lire_presentation(corps: str) -> tuple[Diapositive, ...]:
                     sous_titre=_texte(section.find(class_="cover-subtitle")),
                     meta=_texte(section.find(class_="cover-meta")),
                     est_titre=True,
+                    **styles_section,
                 )
             )
             continue
         champs: dict[str, Any] = {"titre": "", "lead": "", "notes": "", "figure": None}
         blocs: list[Bloc] = []
-        _parcourir(section, blocs, champs)
+        _parcourir(section, blocs, champs, resolveur)
+        styles = {**_style_section(section), **_animation_section(section)}
         diapositives.append(
             Diapositive(
                 titre=str(champs["titre"]),
@@ -292,6 +610,7 @@ def lire_presentation(corps: str) -> tuple[Diapositive, ...]:
                 notes=str(champs["notes"]),
                 blocs=tuple(blocs),
                 figure=champs["figure"],
+                **styles,
             )
         )
     return tuple(diapositives)
@@ -379,215 +698,3 @@ def verifier_presentation(diapositives: tuple[Diapositive, ...]) -> list[str]:
             "(<aside class='notes'>) — facultatif, mais utile pour l'oral."
         )
     return constats
-
-
-# --------------------------------------------------------------------------- HTML du PDF jumeau
-_CSS = Template(
-    """
-@page { size: 13.333in 7.5in; margin: 0; }
-* { box-sizing: border-box; }
-html, body { margin: 0; padding: 0; }
-body { font-family: 'Segoe UI', Calibri, Arial, sans-serif; color: $texte;
-       -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-.slide { width: 13.333in; height: 7.5in; padding: .5in .75in .55in;
-         background: #FFFFFF; position: relative; overflow: hidden;
-         break-after: page; page-break-after: always; display: flex;
-         flex-direction: column; }
-.slide:last-child { break-after: auto; page-break-after: auto; }
-.slide::before { content: ''; position: absolute; top: 0; left: 0;
-                 width: 100%; height: .09in; background: $primaire; }
-.slide.titre { background: $primaire; padding: 1.6in .9in .8in; }
-.slide.titre::before { background: $accent; width: 1.6in; height: .07in; top: 1.25in; }
-.surtitre { font-size: 12pt; letter-spacing: .08em; text-transform: uppercase;
-            font-weight: 600; color: $accent; margin-bottom: .18in; }
-.titre { font-size: 30pt; line-height: 1.12; font-weight: 700; color: $primaire;
-         margin: 0; max-width: 11.2in; }
-.slide.titre .surtitre { color: rgba(255,255,255,.85); }
-.slide.titre .titre { color: #FFFFFF; font-size: 40pt; max-width: 11in; }
-.slide.titre .soustitre { color: rgba(255,255,255,.92); font-size: 18pt;
-                          margin-top: .3in; max-width: 10in; }
-.slide.titre .meta { position: absolute; left: .9in; right: .9in; bottom: .85in;
-                     border-top: 1px solid rgba(255,255,255,.45); padding-top: .14in;
-                     color: rgba(255,255,255,.88); font-size: 11pt; }
-.filet { width: 1.1in; height: .045in; background: $accent; margin: .16in 0 .22in; }
-.lead { font-size: 15pt; color: $muted; margin: 0 0 .26in; max-width: 11.2in; }
-.corps { flex: 1; display: flex; gap: .45in; min-height: 0; }
-.colonne-texte { flex: 1; min-width: 0; }
-.avec-figure .colonne-texte { flex: 0 0 5.05in; }
-.colonne-figure { flex: 1; display: flex; flex-direction: column;
-                  align-items: center; justify-content: center; min-width: 0; }
-.colonne-figure img { max-width: 100%; max-height: 4.75in; }
-.colonne-figure figcaption { font-size: 9pt; color: $muted; margin-top: .08in;
-                             text-align: center; }
-.corps.figure-seule { display: flex; flex-direction: column; align-items: center;
-                      justify-content: center; width: 100%; }
-.figure-seule img { max-width: 100%; max-height: 4.5in; }
-.figure-seule figcaption { font-size: 9pt; color: $muted; margin-top: .08in;
-                           text-align: center; }
-.corps h3 { font-size: 14pt; color: $accent; margin: .12in 0 .06in; }
-.corps p { font-size: 16pt; line-height: 1.42; margin: 0 0 .14in; }
-.corps ul, .corps ol { margin: 0 0 .12in; padding-left: .28in; }
-.corps li { font-size: 16pt; line-height: 1.38; margin-bottom: .08in; }
-.callout { border-left: 4px solid $accent; background: $encadre; padding: .14in .18in;
-           font-size: 14pt; color: $texte; margin-top: .16in; }
-.callout.success { border-color: #059669; background: #ECFDF5; }
-.callout.warning { border-color: #D97706; background: #FFFBEB; }
-.callout.danger { border-color: #DC2626; background: #FEF2F2; }
-.kpis { display: flex; gap: .3in; margin: .2in 0; padding-top: .14in;
-        border-top: 2px solid $primaire; }
-.kpi { flex: 1; border-left: 1px solid $bordure; padding-left: .2in; }
-.kpi:first-child { border-left: none; padding-left: 0; }
-.kpi b { display: block; font-size: 26pt; color: $primaire; line-height: 1.1; }
-.kpi span { display: block; font-size: 9pt; letter-spacing: .06em;
-            text-transform: uppercase; color: $muted; margin-top: .05in; }
-.tableau { width: 100%; border-collapse: collapse; margin: .16in 0; }
-.tableau th { background: $primaire; color: #FFFFFF; font-size: 10.5pt;
-              text-align: left; padding: .08in .1in; }
-.tableau td { font-size: 10.5pt; padding: .07in .1in; border-bottom: 1px solid $bordure; }
-.tableau tr:nth-child(even) td { background: $doux; }
-.tableau .num { text-align: right; }
-.pied { position: absolute; left: .75in; right: .75in; bottom: .3in;
-        border-top: 1px solid $bordure; padding-top: .07in;
-        display: flex; justify-content: space-between; font-size: 8.5pt; color: $muted; }
-"""
-)
-
-
-def _echapper(valeur: str) -> str:
-    return html.escape(valeur, quote=False)
-
-
-def _bloc_html(bloc: Bloc) -> str:
-    if bloc.genre == "sous_titre":
-        return f"<h3>{_echapper(bloc.texte)}</h3>"
-    if bloc.genre == "paragraphe":
-        return f"<p>{_echapper(bloc.texte)}</p>"
-    if bloc.genre == "puces":
-        items = "".join(f"<li>{_echapper(item)}</li>" for item in bloc.items)
-        return f"<ul>{items}</ul>"
-    if bloc.genre == "encadre":
-        classe = f"callout {bloc.variante}".strip()
-        return f'<div class="{classe}">{_echapper(bloc.texte)}</div>'
-    if bloc.genre == "kpi":
-        cartes = "".join(
-            f'<div class="kpi"><b>{_echapper(valeur)}</b>'
-            f"<span>{_echapper(label)}</span></div>"
-            for valeur, label in bloc.kpis
-        )
-        return f'<div class="kpis">{cartes}</div>'
-    tableau = bloc.tableau
-    if tableau is None:
-        return ""
-    entetes = "".join(f'<th class="{"num" if i in tableau.colonnes_num else ""}">'
-                      f"{_echapper(texte)}</th>"
-                      for i, texte in enumerate(tableau.entetes))
-    lignes = "".join(
-        "<tr>"
-        + "".join(
-            f'<td class="{"num" if i in tableau.colonnes_num else ""}">'
-            f"{_echapper(valeur)}</td>"
-            for i, valeur in enumerate(ligne)
-        )
-        + "</tr>"
-        for ligne in tableau.lignes
-    )
-    return (
-        '<table class="tableau"><thead><tr>'
-        f"{entetes}</tr></thead><tbody>{lignes}</tbody></table>"
-    )
-
-
-def construire_html_diapositives(
-    diapositives: tuple[Diapositive, ...],
-    *,
-    theme: str | Theme = "corporate",
-    titre: str = "",
-    auteur: str = "",
-) -> str:
-    """Assemble le HTML 16:9 du PDF jumeau — même contenu que le PPTX.
-
-    Le HTML est **construit par le serveur** (le CSS ci-dessus n'est jamais écrit
-    par l'agent) : il sert uniquement d'aperçu fidèle et d'impression.
-    """
-    t = get_theme(theme)
-    total = len(diapositives)
-    pages: list[str] = []
-    for index, diapositive in enumerate(diapositives, start=1):
-        if diapositive.est_titre:
-            meta = (
-                f'<div class="meta">{_echapper(diapositive.meta)}</div>'
-                if diapositive.meta
-                else ""
-            )
-            sous = (
-                f'<div class="soustitre">{_echapper(diapositive.sous_titre)}</div>'
-                if diapositive.sous_titre
-                else ""
-            )
-            sur = (
-                f'<div class="surtitre">{_echapper(diapositive.surtitre)}</div>'
-                if diapositive.surtitre
-                else ""
-            )
-            pages.append(
-                f'<section class="slide titre">{sur}'
-                f'<h1 class="titre">{_echapper(diapositive.titre)}</h1>{sous}{meta}</section>'
-            )
-            continue
-        sur = (
-            f'<div class="surtitre">{_echapper(diapositive.surtitre)}</div>'
-            if diapositive.surtitre
-            else ""
-        )
-        lead = f'<p class="lead">{_echapper(diapositive.lead)}</p>' if diapositive.lead else ""
-        texte_blocs = "".join(
-            _bloc_html(bloc) for bloc in diapositive.blocs
-        )
-        if diapositive.figure is not None:
-            figure = diapositive.figure
-            fig_html = (
-                "<figure>"
-                f'<img src="{html.escape(figure.src, quote=True)}" '
-                f'alt="{html.escape(figure.libelle, quote=True)}">'
-                + (
-                    f"<figcaption>{_echapper(figure.libelle)}</figcaption>"
-                    if figure.libelle
-                    else ""
-                )
-                + "</figure>"
-            )
-            if texte_blocs:
-                corps = (
-                    '<div class="corps avec-figure">'
-                    f'<div class="colonne-texte">{texte_blocs}</div>'
-                    f'<div class="colonne-figure">{fig_html}</div></div>'
-                )
-            else:
-                # Figure seule : pleine largeur, même règle que le PPTX.
-                corps = f'<div class="corps figure-seule">{fig_html}</div>'
-        else:
-            corps = f'<div class="corps"><div class="colonne-texte">{texte_blocs}</div></div>'
-        pages.append(
-            f'<section class="slide">{sur}'
-            f'<h1 class="titre">{_echapper(diapositive.titre)}</h1>'
-            '<div class="filet"></div>'
-            f'{lead}{corps}'
-            f'<div class="pied"><span>{_echapper(titre)}</span>'
-            f"<span>{index} / {total}</span></div></section>"
-        )
-
-    css = _CSS.substitute(
-        texte=TEXTE,
-        primaire=t.primary,
-        accent=t.accent,
-        doux=t.soft,
-        encadre=t.callout,
-        muted=MUTED,
-        bordure=BORDURE,
-    )
-    return (
-        '<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8">'
-        f"<title>{html.escape(titre)}</title>"
-        f'<meta name="author" content="{html.escape(auteur)}">'
-        f"<style>{css}</style></head><body>{''.join(pages)}</body></html>"
-    )

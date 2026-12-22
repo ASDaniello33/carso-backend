@@ -1,14 +1,20 @@
-"""Tools documentaires HTML — ``generer_document_html`` et moteur de conversion.
+"""Tools documentaires — voie structurée de ``generer_document`` et moteur HTML→DOCX.
 
 Vérifie trois choses :
 
 1. le moteur ``app.documents.html_to_docx`` produit un DOCX valide depuis du
-   HTML+CSS (et refuse un HTML vide avec une erreur explicite) ;
-2. le tool ``generer_document_html`` dépose en statut ``proposed`` (règle 6
-   [C] : jamais ``approved`` depuis un agent), avec ancre métier réelle ou
-   rangement ``non_classe`` ;
+   HTML+CSS (et refuse un HTML vide avec une erreur explicite) ; il reste la
+   conversion utilisée par l'édition d'un modèle ;
+2. le tool ``generer_document`` (``document_spec``) dépose en statut
+   ``proposed`` (règle 6 [C] : jamais ``approved`` depuis un agent), avec ancre
+   métier réelle ou rangement ``non_classe`` ;
 3. la frontière de permission : sans ``document_propose``, la génération est
-   refusée ; le format ``pdf`` passe par la structure extraite du HTML.
+   refusée.
+
+Le document LIBRE en HTML/CSS n'a qu'une voie : ``generer_document_professionnel``
+(``contenu_html``). Le paramètre ``html`` de ``generer_document`` a été retiré
+(il dupliquait cette voie avec un second moteur et une seconde feuille de style) ;
+``tests/test_documents_professionnel_design_libre.py`` couvre ce cas.
 
 SQLite mémoire + storage local temporaire (mêmes fixtures que
 ``test_tools_documents.py``).
@@ -57,30 +63,27 @@ HTML_EXEMPLE = """
 </body></html>
 """
 
+#: Spec minimale d'un livrable structuré : titre et deux blocs.
+SPEC_EXEMPLE: dict[str, Any] = {
+    "metadata": {"titre": "Note de synthèse"},
+    "blocs": [
+        {"type": "titre", "niveau": 1, "texte": "Note de synthèse"},
+        {
+            "type": "paragraphe",
+            "texte": "Le programme couvre cinq jours de formation à Toliara.",
+        },
+        {"type": "liste", "items": ["Formation certifiante", "Suivi post-formation"]},
+    ],
+}
+
 
 @pytest.fixture
 def session() -> Iterator[Session]:
     engine = create_engine("sqlite://")
     Base.metadata.create_all(engine)
-    factory = sessionmaker(bind=engine)
-    with factory() as active:
+    with sessionmaker(bind=engine)() as active:
         yield active
     engine.dispose()
-
-
-@pytest.fixture
-def storage(tmp_path: Path) -> LocalDocumentStorage:
-    return LocalDocumentStorage(tmp_path / "carso", max_bytes=2 * 1024 * 1024)
-
-
-@pytest.fixture
-def service(session: Session, storage: LocalDocumentStorage) -> DocumentService:
-    return DocumentService(
-        session,
-        storage=storage,
-        actor_id="test",
-        perimetre=Perimetre(role="administrateur", utilisateur_id=uuid4(), est_complet=True),
-    )
 
 
 @pytest.fixture
@@ -89,6 +92,17 @@ def organisation(session: Session) -> Organisation:
     session.add(organisation)
     session.flush()
     return organisation
+
+
+@pytest.fixture
+def service(session: Session, tmp_path: Path) -> DocumentService:
+    storage = LocalDocumentStorage(tmp_path / "carso", max_bytes=16 * 1024 * 1024)
+    return DocumentService(
+        session,
+        storage=storage,
+        actor_id="test",
+        perimetre=Perimetre(role="administrateur", utilisateur_id=uuid4(), est_complet=True),
+    )
 
 
 def _tools(
@@ -106,7 +120,7 @@ def _tools(
 def _payload(organisation: Organisation | None = None, **overrides: Any) -> dict[str, Any]:
     base: dict[str, Any] = {
         "format": "docx",
-        "html": HTML_EXEMPLE,
+        "document_spec": SPEC_EXEMPLE,
         "nom_fichier": "note_synthese",
         "type_document": "rapport",
         "propose_par": "agent_generaliste",
@@ -152,10 +166,10 @@ def test_moteur_refuse_html_sans_contenu() -> None:
 # --- Tool : dépôt HITL et permissions -----------------------------------------
 
 
-def test_generation_html_en_statut_proposed_avec_ancre(
+def test_generation_en_statut_proposed_avec_ancre(
     service: DocumentService, organisation: Organisation
 ) -> None:
-    outil = _tools(service)["generer_document_html"]
+    outil = _tools(service)["generer_document"]
     sortie = outil.invoke(_payload(organisation))
 
     assert sortie["statut"] == "proposed"  # HITL : jamais approved depuis un agent
@@ -166,42 +180,50 @@ def test_generation_html_en_statut_proposed_avec_ancre(
     assert document.organisation_id == organisation.id  # ancre réelle
 
 
-def test_generation_html_sans_ancre_est_non_classe(
+def test_generation_sans_ancre_est_non_classe(
     service: DocumentService,
 ) -> None:
-    outil = _tools(service)["generer_document_html"]
+    outil = _tools(service)["generer_document"]
     sortie = outil.invoke(_payload(None))
 
     assert sortie.get("non_classe") is True
     assert "dossier personnel" in sortie["message"]
 
 
-def test_generation_html_refusee_sans_permission(
+def test_generation_refusee_sans_permission(
     service: DocumentService, organisation: Organisation
 ) -> None:
-    outil = _tools(service, POLICY_LECTURE)["generer_document_html"]
+    outil = _tools(service, POLICY_LECTURE)["generer_document"]
     sortie = outil.invoke(_payload(organisation))
     assert sortie["ok"] is False
     assert sortie["error"]["code"] == "permission_denied"
 
 
-def test_generation_html_pdf(service: DocumentService) -> None:
-    outil = _tools(service)["generer_document_html"]
+def test_generation_pdf(service: DocumentService) -> None:
+    outil = _tools(service)["generer_document"]
     sortie = outil.invoke(_payload(None, format="pdf"))
 
     assert sortie["statut"] == "proposed"
     assert sortie["nom"] == "note_synthese.pdf"
-    assert "note_pdf" in sortie  # limite honnête documentée dans la réponse
+    _nom, chemin = service.telecharger(UUID(sortie["document_id"]))
+    assert chemin.read_bytes().startswith(b"%PDF")
     document = service.obtenir(UUID(sortie["document_id"]))
     assert document.statut == "proposed"
 
 
-def test_generation_html_format_inconnu_refuse(
-    service: DocumentService,
-) -> None:
-    outil = _tools(service)["generer_document_html"]
-    sortie = outil.invoke(_payload(None, format="xlsx"))
+def test_format_inconnu_refuse(service: DocumentService) -> None:
+    outil = _tools(service)["generer_document"]
+    sortie = outil.invoke(_payload(None, format="html"))
     assert sortie["ok"] is False
+
+
+def test_le_parametre_html_n_existe_plus(service: DocumentService) -> None:
+    """La voie libre a un seul outil : ``html`` est refusé comme champ inconnu."""
+    outil = _tools(service)["generer_document"]
+    sortie = outil.invoke(_payload(None, html=HTML_EXEMPLE))
+
+    assert sortie["ok"] is False
+    assert "html" in sortie["error"]["message"]
 
 
 # --- Fusions HTML (colspan/rowspan) : l'ancien échec tool call ---------------
@@ -217,22 +239,6 @@ HTML_FUSIONS = """
 </table>
 </body></html>
 """
-
-
-def test_pdf_avec_ligne_de_total_colspan_reussit(
-    service: DocumentService,
-) -> None:
-    """Le bug « Tableau, ligne 3 : 1 colonne(s) non couverte(s) (colonnes [4]) ».
-
-    La ligne de total ``<td colspan="4">`` produisait une grille de 1 cellule
-    dans un tableau à 4 colonnes : le validateur du DocumentSpec refusait et
-    l'appel tool échouait. La grille extraite couvre désormais toute la
-    largeur — le PDF se génère.
-    """
-    outil = _tools(service)["generer_document_html"]
-    sortie = outil.invoke(_payload(None, html=HTML_FUSIONS, format="pdf"))
-    assert sortie["statut"] == "proposed", sortie.get("message")
-    assert sortie["nom"].endswith(".pdf")
 
 
 def test_docx_colspan_produit_une_fusion_reelle(
@@ -271,22 +277,6 @@ def test_docx_rowspan_produit_une_fusion_verticale() -> None:
     assert "Analamanga" in table.cell(1, 0).text
     assert table.cell(2, 0).text == table.cell(1, 0).text
     assert table.cell(2, 1).text == "Site 2"
-
-
-def test_pdf_rowspan_ne_provoque_pas_de_colonne_non_couverte(
-    service: DocumentService,
-) -> None:
-    """Le chemin PDF aplatit les rowspan sans casser la grille."""
-    outil = _tools(service)["generer_document_html"]
-    html = (
-        "<html><body><table>"
-        "<tr><th>Zone</th><th>Détail</th></tr>"
-        "<tr><td rowspan=\"2\">Analamanga</td><td>Site 1</td></tr>"
-        "<tr><td>Site 2</td></tr>"
-        "</table></body></html>"
-    )
-    sortie = outil.invoke(_payload(None, html=html, format="pdf"))
-    assert sortie["statut"] == "proposed", sortie.get("message")
 
 
 HTML_FUSIONS_CROISEES = """
@@ -396,7 +386,7 @@ def test_type_document_alias_profil_est_converti(
     sans ancre est refusé depuis INC-192 : il partirait en ``non_classe`` et
     n'apparaîtrait jamais sur la fiche de l'offre (test suivant).
     """
-    outil = _tools(service)["generer_document_html"]
+    outil = _tools(service)["generer_document"]
     sortie = outil.invoke(
         _payload(organisation, type_document="offre_financiere")
     )
@@ -414,7 +404,7 @@ def test_document_offre_sans_ancre_est_refuse(service: DocumentService) -> None:
     déposé en ``non_classe``, aucun ``offre_id`` — donc invisible sur l'offre.
     Le tool dit maintenant quoi faire au lieu de perdre le rattachement.
     """
-    outil = _tools(service)["generer_document_html"]
+    outil = _tools(service)["generer_document"]
     sortie = outil.invoke(_payload(None, type_document="offre_financiere"))
 
     assert sortie["ok"] is False
@@ -429,7 +419,7 @@ def test_type_document_inconnu_renvoie_une_erreur_pedagogique(
     service: DocumentService,
 ) -> None:
     """L'erreur liste les valeurs valides et explique la confusion profil/type."""
-    outil = _tools(service)["generer_document_html"]
+    outil = _tools(service)["generer_document"]
     sortie = outil.invoke(
         _payload(None, type_document="rapport_financier")
     )
@@ -441,114 +431,7 @@ def test_type_document_inconnu_renvoie_une_erreur_pedagogique(
     assert "profil" in details.get("suggestion", "")
 
 
-# --- Figures SVG et ancres (INC-123) ------------------------------------------
-
-
-def _images_du_docx(octets: bytes) -> list[str]:
-    import zipfile
-
-    with zipfile.ZipFile(io.BytesIO(octets)) as archive:
-        return [n for n in archive.namelist() if n.startswith("word/media/")]
-
-
-def test_generer_document_html_conserve_le_svg_du_document(
-    service: DocumentService, organisation: Organisation
-) -> None:
-    """Le `<svg>` écrit dans le HTML ne disparaît plus du DOCX (défaut INC-123)."""
-    html = (
-        "<html><body><h1>Schéma</h1>"
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 60" '
-        'width="200" height="60"><rect width="200" height="60" fill="#EEF"/>'
-        '<text x="8" y="34" font-size="13">Dispositif</text></svg>'
-        "</body></html>"
-    )
-    sortie = _tools(service)["generer_document_html"].invoke(
-        _payload(organisation, html=html, nom_fichier="schema")
-    )
-    assert sortie["ok"] is True
-    _nom, chemin = service.telecharger(UUID(sortie["document_id"]))
-    assert len(_images_du_docx(chemin.read_bytes())) == 1
-
-
-def test_generer_document_html_remplit_les_ancres_de_figures(
-    service: DocumentService, organisation: Organisation
-) -> None:
-    """`graphiques` + `illustrations` remplissent les ancres, comme le professionnel."""
-    html = (
-        "<html><body><h1>Rapport</h1><p>Chiffres :</p>"
-        '<figure data-graphique="ca"></figure>'
-        '<figure data-illustration="dem"></figure>'
-        "</body></html>"
-    )
-    sortie = _tools(service)["generer_document_html"].invoke(
-        _payload(
-            organisation,
-            html=html,
-            nom_fichier="rapport_figures",
-            graphiques=[
-                {
-                    "id": "ca",
-                    "type": "bar",
-                    "labels": ["T1", "T2"],
-                    "series": [{"nom": "2026", "valeurs": [10, 20]}],
-                    "legende": "Figure 1 – CA",
-                }
-            ],
-            illustrations=[
-                {
-                    "id": "dem",
-                    "type": "etapes",
-                    "items": [{"titre": "A"}, {"titre": "B"}],
-                    "legende": "Figure 2 – Démarche",
-                }
-            ],
-        )
-    )
-    assert sortie["ok"] is True
-    _nom, chemin = service.telecharger(UUID(sortie["document_id"]))
-    assert len(_images_du_docx(chemin.read_bytes())) == 2
-
-
-def test_generer_document_accepte_un_bloc_graphique(
-    service: DocumentService, organisation: Organisation
-) -> None:
-    """`generer_document` (spec structuré) dessine le graphique demandé."""
-    sortie = _tools(service)["generer_document"].invoke(
-        {
-            "format": "docx",
-            "nom_fichier": "offre_illustree",
-            "type_document": "offre",
-            "ancre": "organisation",
-            "entity_id": str(organisation.id),
-            "propose_par": IDENTITE.agent_id,
-            "document_spec": {
-                "metadata": {"titre": "Offre illustrée"},
-                "blocs": [
-                    {"type": "titre", "niveau": 1, "texte": "Résultats"},
-                    {
-                        "type": "graphique",
-                        "variante": "line",
-                        "labels": ["2024", "2025"],
-                        "series": [{"nom": "Sessions", "valeurs": [12, 18]}],
-                        "legende": "Figure 1 – Sessions",
-                    },
-                    {
-                        "type": "image",
-                        "svg": (
-                            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 40" '
-                            'width="120" height="40"><rect width="120" height="40" '
-                            'fill="#eee"/></svg>'
-                        ),
-                        "legende": "Figure 2 – Schéma",
-                    },
-                ],
-            },
-        }
-    )
-    assert sortie["ok"] is True, sortie
-    _nom, chemin = service.telecharger(UUID(sortie["document_id"]))
-    # Le DOCX porte le graphique et le SVG (tous deux rasterisés par resvg).
-    assert len(_images_du_docx(chemin.read_bytes())) == 2
+# --- Format déduit de l'extension ---------------------------------------------
 
 
 def test_generation_deduit_le_format_de_l_extension(
@@ -567,11 +450,11 @@ def test_generation_deduit_le_format_de_l_extension(
             "ancre": "organisation",
             "entity_id": str(organisation.id),
             "propose_par": IDENTITE.agent_id,
-            "html": HTML_EXEMPLE,
+            "document_spec": SPEC_EXEMPLE,
         }
     )
     assert sortie["ok"] is True, sortie
-    assert sortie["format"] == "pdf"
+    assert sortie["documents"]["format"] == "pdf"
     nom, chemin = service.telecharger(UUID(sortie["document_id"]))
     assert nom.endswith(".pdf")
     assert chemin.read_bytes().startswith(b"%PDF")
@@ -604,25 +487,6 @@ def test_correction_sans_document_deduit_le_format_du_nom(
     assert chemin.read_bytes().startswith(b"%PDF")
 
 
-def test_generer_document_html_deduit_le_format_du_nom(
-    service: DocumentService, organisation: Organisation
-) -> None:
-    """``generer_document_html`` : format omis, l'extension du nom décide."""
-    sortie = _tools(service)["generer_document_html"].invoke(
-        {
-            "html": HTML_EXEMPLE,
-            "nom_fichier": "libre_sans_format.pdf",
-            "type_document": "rapport",
-            "ancre": "organisation",
-            "entity_id": str(organisation.id),
-        }
-    )
-    assert sortie["ok"] is True, sortie
-    nom, chemin = service.telecharger(UUID(sortie["document_id"]))
-    assert nom.endswith(".pdf")
-    assert chemin.read_bytes().startswith(b"%PDF")
-
-
 def test_propose_par_omis_prend_l_agent_appelant(
     service: DocumentService, organisation: Organisation
 ) -> None:
@@ -630,11 +494,11 @@ def test_propose_par_omis_prend_l_agent_appelant(
     authentifiée du contexte fait foi quand ``propose_par`` est omis."""
     sortie = _tools(service)["generer_document"].invoke(
         {
-            "html": HTML_EXEMPLE,
             "nom_fichier": "sans_propose_par",
             "type_document": "rapport",
             "ancre": "organisation",
             "entity_id": str(organisation.id),
+            "document_spec": SPEC_EXEMPLE,
         }
     )
     assert sortie["ok"] is True, sortie

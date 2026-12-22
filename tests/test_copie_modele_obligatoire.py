@@ -224,23 +224,13 @@ def test_l_outil_professionnel_refuse_une_offre_a_modele(tmp_path, db_session) -
     assert sortie["error"]["details"]["modeles"][0]["nom"] == "modele_client.docx"
 
 
-def test_l_outil_html_refuse_aussi_une_offre_a_modele(tmp_path, db_session) -> None:
+def test_l_ancien_outil_html_n_est_plus_expose(tmp_path, db_session) -> None:
+    """L'outil libre HTML est remplacé par ``generer_document_professionnel``."""
     contexte = _contexte(tmp_path, db_session, avec_modele=True)
     outils = _outils(contexte["documents"])
-    corps = _payload(contexte, html="<html><body><p>Offre</p></body></html>")
-    # Le schéma du tool HTML est strict : ``contenu_html`` est le nom du champ
-    # (``html``), et ``titre`` n'existe pas de ce côté. Le payload doit être
-    # valide, sinon l'erreur observée serait celle de la validation d'entrée et
-    # non le refus de génération qu'on veut vérifier.
-    corps.pop("contenu_html")
-    corps.pop("titre", None)
 
-    sortie = outils["generer_document_html"].invoke(corps)
-
-    assert sortie["ok"] is False
-    assert "copie du modèle" in sortie["error"]["message"] or (
-        "ne se génère à neuf" in sortie["error"]["message"]
-    )
+    assert "generer_document_html" not in outils
+    assert "generer_document_professionnel" in outils
 
 
 def test_l_outil_professionnel_reste_ouvert_sans_modele(tmp_path, db_session) -> None:

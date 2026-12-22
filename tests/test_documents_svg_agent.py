@@ -32,8 +32,8 @@ import io
 import zipfile
 from collections.abc import Iterator
 from pathlib import Path
-from uuid import uuid4
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from bs4 import BeautifulSoup
@@ -270,10 +270,11 @@ def test_le_css_interne_du_svg_ne_est_plus_un_avertissement_du_document():
     assert not any("flex/grid" in c for c in constats)
 
 
-def test_le_css_du_document_est_toujours_signale():
-    """Le faux positif corrigé ne doit pas avoir éteint le contrôle réel."""
+def test_le_css_inline_du_document_n_est_plus_un_avertissement():
+    """Le CSS inline est honoré ; le contrôle qualité réel reste actif."""
     constats = verifier('<h1>T</h1><div style="color:red">X</div>')
-    assert any("Styles inline" in c for c in constats)
+    assert not any("Styles inline" in c for c in constats)
+    assert any("Markdown" in c for c in verifier("<h1>T</h1><p>**gras**</p>"))
 
 
 # ---------------------------------------------------------------------------

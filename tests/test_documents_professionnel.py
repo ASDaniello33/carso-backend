@@ -227,7 +227,7 @@ def test_moteur_refuse_une_orientation_inconnue() -> None:
 
 
 def test_moteur_retire_les_balises_interdites() -> None:
-    """Le HTML de l'agent est nettoyé : le <style> fourni n'atteint pas le rendu."""
+    """Le <script> est retiré ; le <style> de l'agent est appliqué, pas recopié."""
     rendu = rendre_professionnel(
         "<style>body{color:red}</style><script>alert(1)</script><h1>1. T</h1><p>Corps.</p>",
         "Titre",
@@ -237,6 +237,8 @@ def test_moteur_retire_les_balises_interdites() -> None:
     texte = "\n".join(p.text for p in document.paragraphs)
     assert "alert(1)" not in texte and "color:red" not in texte
     assert "1. T" in texte
+    corps = next(p for p in document.paragraphs if "Corps." in p.text)
+    assert str(corps.runs[0].font.color.rgb) == "FF0000"
 
 
 # --- Tool : dépôt HITL et permissions -----------------------------------------
@@ -323,10 +325,15 @@ def test_tool_docx_depose_aussi_le_pdf_jumeau(service: DocumentService) -> None:
 def test_tool_remonte_les_avertissements(service: DocumentService) -> None:
     outil = _tools(service)["generer_document_professionnel"]
     sortie = outil.invoke(
-        _payload(None, contenu_html='<style>p{color:red}</style><h1>1. Rapport</h1>')
+        _payload(
+            None,
+            contenu_html='<style>p{color:red}</style><script>alert(1)</script>'
+            "<h1>1. Rapport</h1>",
+        )
     )
 
-    assert any("<style>" in avertissement for avertissement in sortie["avertissements"])
+    assert any("<script>" in avertissement for avertissement in sortie["avertissements"])
+    assert not any("<style>" in a for a in sortie["avertissements"])
 
 
 def test_tool_derive_le_nom_du_titre_quand_il_est_omis(service: DocumentService) -> None:

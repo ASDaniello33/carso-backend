@@ -21,6 +21,7 @@ from bs4 import BeautifulSoup, Comment, NavigableString, Tag
 
 from app.core.errors import ValidationError
 
+from .css_agent import nettoyer_css, surcharge_image_couverture
 from .rasterisation import dimension_px, taille_svg
 from .theme_css import THEME_CSS
 from .themes import Theme, get_theme
@@ -135,11 +136,18 @@ class EntreeSommaire:
 
 @dataclass
 class DocumentPrepare:
-    """Résultat du nettoyage : corps, couverture séparée et entrées du sommaire."""
+    """Résultat du nettoyage : corps, couverture séparée et entrées du sommaire.
+
+    ``css_agent`` porte le CSS écrit par l'agent dans le HTML (balises
+    ``<style>``) : il n'est plus supprimé mais nettoyé puis appliqué après le
+    thème. C'est ce qui permet à l'agent de redessiner librement un document
+    (alignements, tailles, polices, couleurs, marges, images de fond).
+    """
 
     corps: str
     couverture: str | None = None
     sommaire: list[EntreeSommaire] = field(default_factory=list)
+    css_agent: str = ""
 
 
 def slugifier(texte: str, separateur: str = "-") -> str:
@@ -335,6 +343,15 @@ def preparer(contenu: str) -> DocumentPrepare:
     soup = BeautifulSoup(contenu or "", "html.parser")
     racine = _racine(soup)
 
+    # 0. CSS de l'agent : extrait avant le retrait des balises, nettoyé, puis
+    #    réinjecté par le moteur (le thème reste la base, l'agent surcharge).
+    feuilles = [
+        str(balise.string or balise.get_text() or "")
+        for balise in racine.find_all("style")
+        if balise.find_parent("svg") is None
+    ]
+    css_agent = nettoyer_css("\n".join(feuilles)) if feuilles else ""
+
     # 1. Nettoyage de sécurité
     for balise in racine.find_all(BALISES_INTERDITES):
         # Le <title> d'un SVG n'est pas celui du document : c'est le **nom
@@ -366,6 +383,22 @@ def preparer(contenu: str) -> DocumentPrepare:
     if section is not None:
         couverture = str(section.extract())
 
+    # 2 bis. Un saut de page placé juste après la couverture ouvrait le corps
+    # sur une page blanche (constaté à l'essai réel) : retirer les sauts
+    # initiaux du corps, la couverture étant déjà une page séparée.
+    for enfant in list(racine.contents):
+        if isinstance(enfant, Tag):
+            classes = enfant.get("class") or []
+            if isinstance(classes, str):
+                classes = classes.split()
+            if "page-break" in classes:
+                enfant.decompose()
+                continue
+            break
+        if isinstance(enfant, NavigableString) and not str(enfant).strip():
+            continue
+        break
+
     # 3. Identifiants uniques sur les titres
     utilises = {str(t["id"]) for t in racine.find_all(id=True)}
     for titre in racine.find_all(["h1", "h2"]):
@@ -382,13 +415,29 @@ def preparer(contenu: str) -> DocumentPrepare:
     entrees: list[EntreeSommaire] = []
     nav = racine.find("nav", class_="toc")
     if nav is not None:
+        try:
+            profondeur = max(2, min(4, int(str(nav.get("data-niveaux") or "2"))))
+        except ValueError:
+            profondeur = 2
+        balises_titres = ["h1", "h2", "h3", "h4"][:profondeur]
         liens = nav.find_all("a", href=True)
         if not liens:
-            for titre in racine.find_all(["h1", "h2"]):
-                if titre.find_parent("nav") is None:
-                    lien = soup.new_tag("a", href=f"#{titre['id']}")
-                    lien.string = titre.get_text(" ", strip=True)
-                    nav.append(lien)
+            utilises = {str(el["id"]) for el in racine.find_all(id=True)}
+            for titre in racine.find_all(balises_titres):
+                if titre.find_parent("nav") is not None:
+                    continue
+                if not titre.get("id"):
+                    base = slugifier(titre.get_text(" ", strip=True), "-") or "section"
+                    identifiant = base[:60]
+                    suffixe = 2
+                    while identifiant in utilises:
+                        identifiant = f"{base[:56]}-{suffixe}"
+                        suffixe += 1
+                    titre["id"] = identifiant
+                    utilises.add(identifiant)
+                lien = soup.new_tag("a", href=f"#{titre['id']}")
+                lien.string = titre.get_text(" ", strip=True)
+                nav.append(lien)
             liens = nav.find_all("a", href=True)
         for lien in liens:
             cible_id = str(lien["href"]).lstrip("#")
@@ -397,7 +446,7 @@ def preparer(contenu: str) -> DocumentPrepare:
                 lien.decompose()
                 continue
             texte = lien.get_text(" ", strip=True) or cible.get_text(" ", strip=True)
-            niveau = 1 if cible.name == "h1" else 2
+            niveau = int(cible.name[1]) if cible.name[:1] == "h" and cible.name[1:].isdigit() else 2
             lien.clear()
             lien["class"] = f"toc-n{niveau}"
             for classe, valeur in (("toc-titre", texte), ("toc-points", ""), ("toc-page", "00")):
@@ -408,7 +457,12 @@ def preparer(contenu: str) -> DocumentPrepare:
             entrees.append(EntreeSommaire(cible_id, texte, niveau))
 
     corps = "".join(str(enfant) for enfant in racine.contents)
-    return DocumentPrepare(corps=corps.strip(), couverture=couverture, sommaire=entrees)
+    return DocumentPrepare(
+        corps=corps.strip(),
+        couverture=couverture,
+        sommaire=entrees,
+        css_agent=css_agent,
+    )
 
 
 def _figure_ancre(soup: BeautifulSoup, ancre: Tag, contenu: str, legende: str) -> None:
@@ -701,23 +755,59 @@ def construire_html(
     auteur: str = "",
     orientation: str = "portrait",
     css_supplementaire: str = "",
+    css_agent: str = "",
     couverture: bool = False,
     base_dir: str | Path | None = None,
 ) -> str:
-    """Assemble une page HTML complète : thème + variables de couleur + contenu."""
+    """Assemble une page HTML complète : thème, variables, CSS agent, contenu.
+
+    L'ordre des feuilles est la cascade : le thème CARSO reste la base, les
+    variables de palette et de polices viennent ensuite, le CSS de l'agent
+    (extrait de ``<style>``) puis ``css_supplementaire`` ferment la marche et
+    peuvent donc redéfinir n'importe quelle classe du thème (``.cover``,
+    ``table.data``, ``h1``…).
+    """
     t = get_theme(theme)
     hauteur = "209mm" if orientation == "paysage" else "296mm"
-    variables = (
-        f":root{{--primary:{t.primary};--accent:{t.accent};--soft:{t.soft};"
-        f"--callout:{t.callout};--cover-h:{hauteur};}}"
+    variables_css = (
+        f"--primary:{t.primary};--accent:{t.accent};--soft:{t.soft};"
+        f"--callout:{t.callout};--cover-h:{hauteur};"
     )
-    extra = (css_supplementaire or "").replace("</", "<\\/")
+    if t.fond:
+        variables_css += f"--fond:{t.fond};"
+    if t.texte:
+        variables_css += f"--texte:{t.texte};"
+    if t.police_titres:
+        variables_css += f"--police-titres:'{t.police_titres}';"
+    if t.police_texte:
+        variables_css += f"--police-texte:'{t.police_texte}';"
+    variables = f":root{{{variables_css}}}"
+    # Règles qui branchent les variables sur la feuille du thème : un agent
+    # qui écrit --police-titres ou --fond obtient le changement sans réécrire
+    # chaque sélecteur.
+    liaison = (
+        "html{font-family:var(--police-texte,\"Inter\",\"Segoe UI\",Arial,sans-serif);"
+        "color:var(--texte,var(--text));background-color:var(--fond,#FFFFFF);}"
+        "h1,h2,h3,h4,.cover-title,.cover-subtitle{"
+        "font-family:var(--police-titres,inherit);}"
+    )
+    extra = nettoyer_css(css_supplementaire or "").replace("</", "<\\/")
+    agent = nettoyer_css(css_agent or "").replace("</", "<\\/")
+    # Le cercle décoratif du thème (.cover::after) est masqué quand l'agent
+    # fournit sa propre image de fond de couverture ; placé AVANT son CSS, il
+    # reste réactivable par ``.cover::after { display: block; … }``.
+    personnalisee = surcharge_image_couverture(f"{agent}\n{extra}")
+    if couverture and not personnalisee and corps:
+        personnalisee = bool(
+            re.search(r"background(?:-image)?\s*:[^\"';}]*url\(", corps, re.I)
+        )
+    ornement = ".cover::after{display:none}" if personnalisee else ""
     base = f'<base href="{Path(base_dir).resolve().as_uri()}/">' if base_dir else ""
     classe = "page-couverture" if couverture else "page-corps"
     return (
         '<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8">'
         f"{base}<title>{html.escape(titre)}</title>"
         f'<meta name="author" content="{html.escape(auteur)}">'
-        f"<style>{THEME_CSS}\n{variables}\n{extra}</style></head>"
+        f"<style>{THEME_CSS}\n{variables}\n{liaison}\n{ornement}\n{agent}\n{extra}</style></head>"
         f'<body class="{classe}">{corps}</body></html>'
     )

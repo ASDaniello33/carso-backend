@@ -37,6 +37,14 @@ def _reference(ctx: Any, payload: dict[str, Any]) -> dict[str, Any]:
         ),
         **analyse,
     }
+    if chemin.suffix.lower() in {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}:
+        sortie["message"] = (
+            "Design de l'image modèle extrait (palette, orientation, css_suggere). "
+            "Pour appliquer ce design automatiquement : "
+            "generer_document_professionnel(modele_image_id='" + str(document.id) + "'). "
+            "Les polices ne se déduisent pas d'une image : préciser "
+            "--police-titres/--police-texte dans le CSS si besoin."
+        )
     if chemin.suffix.lower() == ".docx":
         # Inventaire exploitable pour un remplissage fidèle (INC-125) : les
         # placeholders à fournir, les titres à remplir et les styles de titre

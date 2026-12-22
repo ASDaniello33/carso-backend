@@ -73,8 +73,9 @@ chaque fichier produit :
 | **Sans ancre** | Le script reste dans ton espace personnel : aucun dépôt, et `livrables` est refusé. |
 
 Ne mélange pas les modes : `run_python_script(ancre=…)` **dépose** ; les tools de
-génération (`generer_document*`, `remplir_modele`) **rédigent**. Pour un
-document à structure imposée, passe par eux, pas par un script.
+génération (`generer_document_professionnel`, `generer_document`, `remplir_modele`)
+**rédigent**. Pour un document libre, le CSS, les images en HTML et les décors
+de fond (`bg-image-html`) suffisent à personnaliser sans code.
 
 Règles tenues :
 

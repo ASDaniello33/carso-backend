@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import base64
 import io
+import re
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -196,6 +197,7 @@ def _injecter_images(
     entrees: Any,
     *,
     reduire_images: bool = False,
+    css_supplementaire: str | None = None,
 ) -> tuple[str, list[str]]:
     """Remplace les ancres ``data-image`` du HTML par l'image embarquée.
 
@@ -275,6 +277,22 @@ def _injecter_images(
                 balise["alt"] = legende
         utilisees.add(identifiant)
 
+    # Images référencées par <img src="image:id"> ou CSS url(image:id) : elles
+    # ne passent pas par une ancre data-image et sont embarquées à l'étape
+    # suivante. Les compter comme utilisées évite un faux avertissement
+    # « déclarée(s) sans ancre (non insérée(s)) ».
+    reste = f"{soup}\n{css_supplementaire or ''}"
+    for identifiant in declarations:
+        if not identifiant or identifiant in utilisees:
+            continue
+        motif = (
+            r"(?:image|stockage):\s*['\"]?"
+            + re.escape(identifiant)
+            + r"(?![A-Za-z0-9_.-])"
+        )
+        if re.search(motif, reste, re.I):
+            utilisees.add(identifiant)
+
     avertissements: list[str] = list(reductions)
     sans_ancre = sorted(set(declarations) - utilisees)
     if sans_ancre:
@@ -286,74 +304,348 @@ def _injecter_images(
     return str(soup), avertissements
 
 
-def _generer_libre(ctx: Any, payload: dict[str, Any], fmt: str) -> dict[str, Any]:
-    """Corps HTML + classes CARSO → DOCX/PDF (INC-137).
+def _data_uri_url(url: str) -> str:
+    """Télécharge une image http(s) (anti-SSRF) et la retourne en data URI."""
+    from app.documents.images_distantes import recuperer_image
 
-    C'est la voie par défaut de ``generer_document`` : le modèle écrit du
-    HTML (ce qu'il fait bien), le serveur tient la typographie, les images
-    et les figures. Aucune couverture ni sommaire imposés — d'où la
-    différence avec ``generer_document_professionnel``.
-    """
-    from app.documents.document_libre import rendre_document_libre
+    return recuperer_image(url).data_uri
 
-    if fmt not in {"docx", "pdf"}:
+
+def _data_uri_stockage(ctx: Any, declarations: dict[str, dict[str, Any]], identifiant: str) -> str:
+    entree = declarations.get(identifiant)
+    if entree is None:
         raise ValidationError(
-            "Le mode HTML produit un DOCX ou un PDF (reçu "
-            f"'{fmt}'). Pour un classeur, utiliser importer_tableau_xlsx "
-            "ou un document_spec."
+            f"Image « {identifiant} » référencée dans le HTML/CSS mais absente "
+            "du paramètre `images`.",
+            details={"id": identifiant, "ids": sorted(declarations)},
         )
-    titre = str(payload.get("titre") or "Document")
-    corps, avertissements_images = _injecter_images(
-        ctx, payload["html"], payload.get("images")
+    octets, designation = _octets_image_reference(ctx, entree)
+    return _source_image_embarquee(octets, designation)
+
+
+def _inliner_css_texte(
+    ctx: Any,
+    css: str,
+    declarations: dict[str, dict[str, Any]],
+    avertissements: list[str],
+) -> str:
+    """Embarque les images d'un texte CSS : ``url(http…)`` et ``url(image:id)``.
+
+    Les chemins disque (``file:``, absolus) sont retirés : une image entre par
+    une URL publique, une data URI ou le stockage CARSO (``images``).
+    """
+    from app.documents.professionnel.css_agent import inliner_images_css, nettoyer_css
+
+    def _remplacer_stockage(morceau: re.Match[str]) -> str:
+        identifiant = (morceau.group(1) or "").strip()
+        try:
+            return f'url("{_data_uri_stockage(ctx, declarations, identifiant)}")'
+        except Exception as erreur:  # noqa: BLE001 - constat explicite
+            avertissements.append(
+                f"Image de fond « {identifiant} » non intégrée : {str(erreur)[:160]}"
+            )
+            return "none"
+
+    texte = re.sub(
+        r"url\(\s*['\"]?\s*(?:image|stockage):([^)'\"\s]+)\s*['\"]?\s*\)",
+        _remplacer_stockage,
+        css or "",
+        flags=re.I,
     )
-    rendu = rendre_document_libre(
-        corps,
-        format=fmt,
-        css=payload.get("css"),
-        titre=titre,
-        auteur=str(payload.get("auteur") or ""),
-        graphiques=_specs_graphiques(payload.get("graphiques")) or None,
-        illustrations=_specs_illustrations(payload.get("illustrations")) or None,
+
+    def _remplacer_local(morceau: re.Match[str]) -> str:
+        brut = (morceau.group(1) or "").strip()
+        if re.match(r"^(?:file:|/|[A-Za-z]:[\\/])", brut, re.I):
+            avertissements.append(
+                f"CSS : image locale {brut[:80]!r} non intégrée (utiliser une "
+                "image du stockage avec url(image:id), une URL http(s) ou une data URI)."
+            )
+            return "none"
+        return morceau.group(0)
+
+    texte = re.sub(r"url\(\s*['\"]?([^)'\"]+)['\"]?\s*\)", _remplacer_local, texte)
+    texte = inliner_images_css(texte, _data_uri_url, avertissements)
+    return nettoyer_css(texte)
+
+
+def _entier_attribut(element: Any, nom: str, defaut: int | None) -> int | None:
+    """Entier d'un attribut HTML (``width``, ``data-width``, ``240px``)."""
+    brut = (
+        str(element.get(nom) or element.get("data-" + nom) or "")
+        .strip()
+        .lower()
+        .removesuffix("px")
     )
-    extension, _mime = _FORMATS[rendu.format]
-    sortie = ctx.deposer(rendu.octets, payload, extension)
-    sortie.update(
-        {
-            "format": rendu.format,
-            "modele": "html",
-            "graphiques": len(payload.get("graphiques") or []),
-            "illustrations": len(payload.get("illustrations") or []),
-            "images": len(payload.get("images") or []),
-            "avertissements": [*avertissements_images, *rendu.avertissements],
-        }
+    if not brut:
+        return defaut
+    try:
+        return int(float(brut))
+    except ValueError:
+        return defaut
+
+
+def _echelle_attribut(element: Any) -> float:
+    """Facteur ``data-scale`` d'un élément HTML en image (1 par défaut)."""
+    try:
+        return float(str(element.get("data-scale") or "1").strip())
+    except ValueError:
+        return 1.0
+
+
+def _sans_attribut(element: Any, noms: tuple[str, ...]) -> str:
+    """HTML d'un élément, attributs marqueurs retirés (copie, pas l'original)."""
+    from bs4 import BeautifulSoup
+
+    copie = BeautifulSoup(str(element), "html.parser")
+    racine = copie.find(True)
+    if racine is not None:
+        for nom in noms:
+            racine.attrs.pop(nom, None)
+    return str(racine) if racine is not None else ""
+
+
+def _html_en_png(
+    fragment: str,
+    styles: str,
+    *,
+    largeur: int,
+    hauteur: int | None,
+    echelle: float,
+    designation: str,
+) -> Any:
+    """Rasterise un fragment HTML+CSS en PNG (feuille du document comprise).
+
+    Raises:
+        ValidationError: rendu impossible — la cause est nommée, jamais un
+            document livré sans sa décoration.
+    """
+    from app.documents.affiche import depuis_html
+
+    page = (
+        '<!DOCTYPE html><html><head><meta charset="utf-8">'
+        f"<style>{styles}</style></head><body>{fragment}</body></html>"
     )
-    if rendu.pages:
-        sortie["pages"] = rendu.pages
-    tous_avertissements = [*avertissements_images, *rendu.avertissements]
-    avertissements = (
-        " " + " ".join(tous_avertissements) if tous_avertissements else ""
+    try:
+        return depuis_html(
+            page, width=largeur, height=hauteur, scale=echelle, designation=designation
+        )
+    except Exception as erreur:  # noqa: BLE001 - cause nommée
+        raise ValidationError(
+            f"{designation} impossible à rendre "
+            f"({type(erreur).__name__}) : {str(erreur)[:240]}"
+        ) from erreur
+
+
+def _inliner_images_document(
+    ctx: Any,
+    corps: str,
+    entrees: Any,
+    avertissements: list[str],
+) -> str:
+    """Embarque les images du HTML : URL http(s), stockage et « HTML en image ».
+
+    - ``<img src="https://…">`` : téléchargée (anti-SSRF) puis remplacée par
+      une data URI — Chromium ne fait aucune requête réseau au rendu ;
+    - ``<img src="image:id">`` et CSS ``url(image:id)`` : image du stockage
+      déclarée dans le paramètre ``images`` ;
+    - ``<figure data-image-html data-width="800">…</figure>`` (ou tout élément
+      portant ``data-image-html``) : le HTML+CSS est rendu en PNG par
+      ``blitz_py`` et embarqué — « HTML en image » ;
+    - ``data-bg-image-html`` (alias ``bg-image-html``) dans une section
+      ``.cover`` ou ``.slide`` : le HTML+CSS est rendu en PNG et posé en
+      **image de fond** de la section (bordures et décors stylisés) ;
+    - les chemins disque explicites (``file:``, ``/…``, ``C:…``) sont refusés
+      avec un avertissement : une image entre par le stockage CARSO.
+    """
+    from bs4 import BeautifulSoup, Tag
+
+    declarations = {
+        str(_entree_image(brute).get("id") or "").strip(): _entree_image(brute)
+        for brute in (entrees or [])
+    }
+    soup = BeautifulSoup(corps or "", "html.parser")
+
+    # 1. HTML en image : rendu PNG embarqué.
+    styles_globaux = "\n".join(
+        str(balise.string or balise.get_text() or "")
+        for balise in soup.find_all("style")
     )
-    sortie["message"] = (
-        "Document HTML généré et déposé en statut 'proposed' : validation "
-        "humaine requise avant approbation. Appeler "
-        "proposer_telechargement_document pour offrir le téléchargement."
-        + avertissements
-    )
-    return sortie
+    for el in list(soup.find_all(attrs={"data-image-html": True})):
+        largeur = _entier_attribut(el, "width", 800) or 800
+        hauteur = _entier_attribut(el, "height", None)
+        if el.name == "figure":
+            fragment = "".join(
+                str(enfant)
+                for enfant in el.contents
+                if not (isinstance(enfant, Tag) and enfant.name == "figcaption")
+            )
+        else:
+            fragment = _sans_attribut(el, ("data-image-html",))
+        if not fragment.strip():
+            avertissements.append(
+                "Balise data-image-html vide : aucune image produite, élément retiré."
+            )
+            el.decompose()
+            continue
+        rendu = _html_en_png(
+            fragment,
+            styles_globaux,
+            largeur=largeur,
+            hauteur=hauteur,
+            echelle=_echelle_attribut(el),
+            designation="HTML en image",
+        )
+        image = soup.new_tag(
+            "img",
+            src="data:image/png;base64," + base64.b64encode(rendu.octets).decode("ascii"),
+        )
+        image["alt"] = str(
+            el.get("data-alt") or el.get("aria-label") or "Illustration"
+        )
+        if largeur:
+            image["width"] = str(largeur)
+        if hauteur:
+            image["height"] = str(hauteur)
+        avertissements.extend(rendu.avertissements)
+        if el.name == "figure":
+            el.attrs.pop("data-image-html", None)
+            # Le HTML brut de la figure ne doit pas rester à côté du PNG :
+            # Chromium et Word afficheraient deux fois la figure (constaté à
+            # l'essai réel). Seule la légende <figcaption> est conservée.
+            for enfant in list(el.contents):
+                if isinstance(enfant, Tag) and enfant.name == "figcaption":
+                    continue
+                enfant.extract()
+            el.insert(0, image)
+        else:
+            el.replace_with(image)
+
+    # 1 bis. Décoration HTML en image de fond d'une section cover/slide.
+    for attribut in ("data-bg-image-html", "bg-image-html"):
+        for el in list(soup.find_all(attrs={attribut: True})):
+            parent = el.find_parent("section")
+            brutes_parent = parent.get("class") if parent is not None else None
+            if isinstance(brutes_parent, str):
+                classes_parent = brutes_parent.split()
+            else:
+                classes_parent = [str(c) for c in (brutes_parent or [])]
+            if parent is None or not ({"cover", "slide"} & set(classes_parent)):
+                avertissements.append(
+                    "Décoration data-bg-image-html ignorée : la placer dans une "
+                    "section <section class='cover'> ou <section class='slide'>."
+                )
+                el.decompose()
+                continue
+
+            largeur = _entier_attribut(el, "width", 1200) or 1200
+            hauteur = _entier_attribut(el, "height", None)
+            fragment = _sans_attribut(el, ("data-bg-image-html", "bg-image-html"))
+            if not fragment.strip():
+                avertissements.append(
+                    "Balise data-bg-image-html vide : aucune décoration produite, "
+                    "élément retiré."
+                )
+                el.decompose()
+                continue
+            rendu = _html_en_png(
+                fragment,
+                "html,body{margin:0;padding:0;}" + styles_globaux,
+                largeur=largeur,
+                hauteur=hauteur,
+                echelle=_echelle_attribut(el),
+                designation="Décoration de fond en image",
+            )
+            data_uri = "data:image/png;base64," + base64.b64encode(
+                rendu.octets
+            ).decode("ascii")
+            style_parent = str(parent.get("style") or "").strip()
+            if style_parent and not style_parent.endswith(";"):
+                style_parent += ";"
+            parent["style"] = (
+                style_parent
+                + f"background-image:url('{data_uri}');"
+                + "background-size:cover;background-repeat:no-repeat;"
+                + "background-position:center;"
+            )
+            avertissements.extend(rendu.avertissements)
+            el.decompose()
+
+    # 2. <img> : URL, stockage, chemins disque refusés.
+    for img in soup.find_all("img"):
+        src = str(img.get("src") or "").strip()
+        if not src:
+            data_img = str(img.get("data-image") or "").strip()
+            if data_img:
+                try:
+                    img["src"] = _data_uri_stockage(ctx, declarations, data_img)
+                except Exception as erreur:  # noqa: BLE001
+                    avertissements.append(
+                        f"Image « {data_img} » non intégrée : {str(erreur)[:160]}"
+                    )
+                img.attrs.pop("data-image", None)
+            continue
+        if src.startswith("data:"):
+            continue
+        if re.match(r"^https?://", src, re.I):
+            try:
+                img["src"] = _data_uri_url(src)
+            except Exception as erreur:  # noqa: BLE001
+                avertissements.append(
+                    f"Image distante non intégrée ({type(erreur).__name__}) : "
+                    f"{src[:160]} — {str(erreur)[:160]}"
+                )
+            continue
+        m_stock = re.match(r"^(?:image|stockage):(.+)$", src, re.I)
+        if m_stock:
+            try:
+                img["src"] = _data_uri_stockage(ctx, declarations, m_stock.group(1).strip())
+            except Exception as erreur:  # noqa: BLE001
+                avertissements.append(
+                    f"Image « {m_stock.group(1)} » non intégrée : {str(erreur)[:160]}"
+                )
+                img.attrs.pop("src", None)
+            continue
+        if re.match(r"^(?:file:|/|[A-Za-z]:[\\/])", src, re.I):
+            avertissements.append(
+                f"Image locale {src[:80]!r} refusée : une image entre par le "
+                "stockage CARSO (<figure data-image='id'> + images) ou une URL http(s)."
+            )
+            img.attrs.pop("src", None)
+
+    # 3. CSS : balises <style> et attributs style=.
+    for balise in soup.find_all("style"):
+        texte = str(balise.string or balise.get_text() or "")
+        balise.string = _inliner_css_texte(ctx, texte, declarations, avertissements)
+    for element in soup.find_all(style=True):
+        element["style"] = _inliner_css_texte(
+            ctx, str(element.get("style") or ""), declarations, avertissements
+        )
+    return str(soup)
+
+
+def _design_modele_image(ctx: Any, payload: dict[str, Any]) -> dict[str, Any] | None:
+    """Analyse l'image modèle (``modele_image_id``) : palette et CSS suggéré."""
+    identifiant = payload.get("modele_image_id")
+    if not identifiant:
+        return None
+    from app.documents.professionnel.modele_image import analyser_design_image
+
+    octets, designation = _octets_image_reference(ctx, {"document_id": str(identifiant)})
+    return analyser_design_image(octets, nom=designation)
 
 
 def _generer(ctx: Any, payload: dict[str, Any]) -> dict[str, Any]:
     ctx.policy.require(ctx.identite.agent_id, "document_propose")
     _refuser_generation_si_modele(ctx, payload)
     fmt = _format_effectif(payload)
-    if payload.get("html"):
-        return _generer_libre(ctx, payload, fmt)
     if payload.get("document_spec"):
         return _generer_structurer(ctx, payload, fmt)
     if not payload.get("titre"):
         raise ValidationError(
-            "Fournir 'html' (voie recommandée : corps HTML + classes CARSO). "
-            "'document_spec' reste accepté pour une structure imposée."
+            "Fournir 'document_spec' (structure imposée), ou 'titre' + "
+            "'paragraphes'/'tableau' pour un document simple. Pour un "
+            "document libre en HTML/CSS, utiliser "
+            "generer_document_professionnel (contenu_html)."
         )
     extension, _mime = _FORMATS[fmt]
     from app.documents.generation import GenerateurDocument
@@ -392,56 +684,40 @@ def _generer(ctx: Any, payload: dict[str, Any]) -> dict[str, Any]:
     return resultat
 
 
-def _generer_html(ctx: Any, payload: dict[str, Any]) -> dict[str, Any]:
-    """HTML → DOCX (fidèle au HTML+CSS) ou PDF (moteur CARSO), dépôt HITL.
+def _revision_livrable_si_pdf_existant(
+    ctx: Any, payload: dict[str, Any], nom: str, extension: str
+) -> int | None:
+    """Révision suivante quand un PDF du livrable existe déjà sans le principal.
 
-    Les figures (INC-123) suivent le même contrat que l'outil professionnel :
-    ``graphiques`` / ``illustrations`` remplissent les ancres
-    ``<figure data-graphique|data-illustration="id">`` du HTML. Un ``<svg>``
-    écrit directement dans le HTML est conservé (rasterisé pour Word, inséré
-    comme image dans le PDF) — il n'est plus supprimé en silence.
+    PDF généré seul puis DOCX (ou XLSX) du même nom : le principal rejoignait
+    la révision courante (v1) et son jumeau PDF entrait en conflit avec le PDF
+    déjà déposé (« La version 1 existe déjà »). La nouvelle génération devient
+    la révision suivante du livrable : principal et jumeau PDF prennent R+1,
+    l'ancien PDF reste dans l'historique.
     """
-    ctx.policy.require(ctx.identite.agent_id, "document_propose")
-    _refuser_generation_si_modele(ctx, payload)
-    from app.documents.generation_html import convertir_html_bytes
-
-    # Le format suit l'intention exprimée par le nom quand il est omis :
-    # exiger un champ que le schéma rend obligatoire bloquait un appel
-    # légitime (« format : champ requis ») alors que le nom disait déjà .pdf.
-    fmt = _format_effectif(payload)
-    if fmt not in {"docx", "pdf"}:
-        raise ValidationError(
-            "Le mode HTML produit un DOCX ou un PDF (reçu "
-            f"'{fmt}'). Pour un classeur, utiliser importer_tableau_xlsx ou "
-            "un document_spec."
-        )
-    octets = convertir_html_bytes(
-        payload["html"],
-        format=fmt,
-        css=payload.get("css"),
-        graphiques=_specs_graphiques(payload.get("graphiques")) or None,
-        illustrations=_specs_illustrations(payload.get("illustrations")) or None,
+    if payload.get("revision_imposee") is not None:
+        return None
+    from app.domain.enums import StatutDocument, TypeDocument
+    from app.tools.documents.ancrage import (
+        _document_a_reviser,
+        _kwargs_ancre,
+        _type_depot,
     )
-    extension, _mime = _FORMATS[fmt]
-    sortie = ctx.deposer(octets, payload, extension)
-    if sortie.get("non_classe"):
-        sortie["message"] = (
-            "Document HTML converti et déposé en statut 'proposed' sans "
-            f"rattachement métier (dossier personnel {sortie['document_id']}). "
-            "Validation humaine requise. Appeler proposer_telechargement_document."
-        )
-    else:
-        sortie["message"] = (
-            "Document HTML converti et déposé en statut 'proposed' "
-            "(validation humaine requise). Appeler proposer_telechargement_document."
-        )
-    if fmt == "pdf":
-        sortie["note_pdf"] = (
-            "Le PDF est rendu par le moteur CARSO depuis la structure du HTML "
-            "(contenu identique ; pas de convertisseur bureautique sur ce "
-            "serveur, la mise en page n'est pas une copie pixel du DOCX)."
-        )
-    return sortie
+
+    ancres = _kwargs_ancre(payload)
+    type_depot = _type_depot(payload)
+    type_reel = type_depot if ancres else TypeDocument.NON_CLASSE.value
+    service = ctx.service_factory()
+    inactifs = (StatutDocument.ARCHIVED.value, StatutDocument.SUPPRIME.value)
+    pdf_existant = _document_a_reviser(service, f"{nom}.pdf", type_reel, ancres)
+    if pdf_existant is None or pdf_existant.statut in inactifs:
+        return None
+    principal_existant = _document_a_reviser(
+        service, f"{nom}{extension}", type_reel, ancres
+    )
+    if principal_existant is not None and principal_existant.statut not in inactifs:
+        return None
+    return int(pdf_existant.version) + 1
 
 
 def _generer_professionnel(ctx: Any, payload: dict[str, Any]) -> dict[str, Any]:
@@ -464,6 +740,7 @@ def _generer_professionnel(ctx: Any, payload: dict[str, Any]) -> dict[str, Any]:
     from app.documents.professionnel.html_builder import slugifier
 
     graphes = _specs_graphiques(payload.get("graphiques"))
+    illustrations = _specs_illustrations(payload.get("illustrations")) or None
     rendu = rendre_professionnel(
         payload["contenu_html"],
         payload["titre"],
@@ -475,6 +752,7 @@ def _generer_professionnel(ctx: Any, payload: dict[str, Any]) -> dict[str, Any]:
         orientation=payload.get("orientation") or "portrait",
         css_supplementaire=payload.get("css_supplementaire"),
         graphiques=graphes or None,
+        illustrations=illustrations,
     )
     if rendu.format == "pptx":
         extension, _mime = _FORMAT_PPTX
@@ -488,7 +766,12 @@ def _generer_professionnel(ctx: Any, payload: dict[str, Any]) -> dict[str, Any]:
         # par l'agent à la génération, nom déjà suffixé « (2) »…).
         nom = str(payload["nom_fichier_impose"])
 
-    sortie = ctx.deposer(rendu.octets, {**payload, "nom_fichier": nom}, extension)
+    depot_payload: dict[str, Any] = {**payload, "nom_fichier": nom}
+    if rendu.jumeau_pdf is not None and rendu.format != "pdf":
+        revision = _revision_livrable_si_pdf_existant(ctx, payload, nom, extension)
+        if revision is not None:
+            depot_payload["revision_imposee"] = revision
+    sortie = ctx.deposer(rendu.octets, depot_payload, extension)
     documents: dict[str, Any] = {
         "principal": sortie["document_id"],
         "format": rendu.format,
@@ -518,12 +801,18 @@ def _generer_professionnel(ctx: Any, payload: dict[str, Any]) -> dict[str, Any]:
         # Un deck compte ses diapositives : dire « pages » à l'agent
         # l'inviterait à en rajouter pour tenir une pagination A4.
         sortie["diapositives"] = rendu.pages
-        # render_document ne rend que des PDF : le dire plutôt que laisser
-        # l'agent découvrir l'échec en appelant l'outil sur un .pptx.
-        sortie["limite_apercu"] = (
-            "render_document ne prévisualise que les PDF : pour un PPTX, "
-            "relis le contenu de chaque diapositive avant de le présenter."
-        )
+        # Le PDF d'aperçu est déposé avec le deck : ``render_document`` le lit
+        # et l'agent voit ses diapositives au lieu de les relire à l'aveugle.
+        if rendu.jumeau_pdf is None:
+            sortie["limite_apercu"] = (
+                "Aperçu indisponible : aucun navigateur Chromium utilisable. "
+                "Relis le contenu de chaque diapositive avant de le présenter."
+            )
+    if illustrations:
+        sortie["illustrations"] = {
+            "niveau": "Incluses dans le document (SVG en PDF, PNG en DOCX/PPTX/XLSX).",
+            "nombre": len(illustrations),
+        }
     if graphes:
         # Un classeur ne recoit pas un SVG colle : chaque graphique devient un
         # objet Excel natif (donnees de cellule + graphique lie), donc filtrable
@@ -665,27 +954,50 @@ def _rendre_et_deposer_professionnel(ctx: Any, payload: dict[str, Any]) -> dict[
     # que le DOCX/PPTX/PDF n'embarque pas une photo à la résolution du
     # capteur. La transformation est annoncée avec les avertissements.
     reduction: list[str] = []
-    if payload.get("images") and _format_effectif(payload) == "xlsx":
-        # Un classeur ne porte pas d'image de contenu (seuls les graphiques y
-        # deviennent des objets natifs). Le refus est explicite : un appel
-        # accepté qui laisserait l'image hors du fichier serait le mensonge que
-        # cet incrément corrige.
+    source_originale = str(payload.get("contenu_html") or "")
+    design_modele: dict[str, Any] | None = None
+    corps = source_originale
+    # Design d'une image modèle : son CSS est placé AVANT celui de l'agent,
+    # qui garde ainsi le dernier mot (cascade).
+    try:
+        design_modele = _design_modele_image(ctx, payload)
+    except ValidationError:
+        raise
+    except Exception as erreur:  # noqa: BLE001 - cause nommée
         raise ValidationError(
-            "Un classeur (format='xlsx') n'insère pas d'image de contenu : "
-            "retirer le paramètre `images`, ou choisir 'pdf', 'docx' ou 'pptx'.",
-            details={"format": "xlsx", "images": len(payload["images"])},
-        )
+            "Image modèle illisible "
+            f"({type(erreur).__name__}) : {str(erreur)[:200]}"
+        ) from erreur
+    if design_modele is not None:
+        corps = f"<style>\n{design_modele['css_suggere']}\n</style>\n{corps}"
     # Les images du stockage sont embarquées **avant** la réduction : une photo
     # déposée passe ainsi par les mêmes bornes qu'une image inline, et l'agent
     # n'a jamais à écrire de base64 (source des images tronquées du constat).
     # Le corps **source** (ancres, sans data-URI) est celui qui est conservé
     # pour la correction par section : y stocker le base64 embarqué alourdirait
     # la source et ferait perdre les ancres réutilisables.
-    corps_source = str(payload.get("contenu_html") or "")
     corps, avertissements_images = _injecter_images(
-        ctx, corps_source, payload.get("images")
+        ctx,
+        corps,
+        payload.get("images"),
+        css_supplementaire=payload.get("css_supplementaire"),
     )
+    avertissements_inline: list[str] = []
+    corps = _inliner_images_document(
+        ctx, corps, payload.get("images"), avertissements_inline
+    )
+    css_supplementaire = payload.get("css_supplementaire")
+    if css_supplementaire:
+        declarations = {
+            str(_entree_image(brute).get("id") or "").strip(): _entree_image(brute)
+            for brute in (payload.get("images") or [])
+        }
+        css_supplementaire = _inliner_css_texte(
+            ctx, str(css_supplementaire), declarations, avertissements_inline
+        )
     payload = {**payload, "contenu_html": corps}
+    if css_supplementaire is not None:
+        payload["css_supplementaire"] = css_supplementaire
     if "data:image/" in corps:
         from app.documents.images_inline import reduire_data_uri
 
@@ -693,20 +1005,37 @@ def _rendre_et_deposer_professionnel(ctx: Any, payload: dict[str, Any]) -> dict[
         if reduction:
             payload = {**payload, "contenu_html": reduit}
     sortie = _generer_professionnel(ctx, payload)
-    # Conformité jugée sur les constats du moteur : réduire une image n'est
-    # pas un défaut de conformité, seulement une transformation à dire.
-    conforme = not sortie.get("avertissements")
-    if reduction or avertissements_images:
+    # Les avertissements du moteur professionnel ne sont pas des erreurs de
+    # validation de profil (il n'y a pas de champ 'validation' ici) : le
+    # message ne doit pas annoncer « PAS conforme » sur un simple constat.
+    transformations = [*avertissements_images, *avertissements_inline, *reduction]
+    if transformations:
         sortie["avertissements"] = [
-            *avertissements_images,
-            *reduction,
+            *transformations,
             *(sortie.get("avertissements") or []),
         ]
-    sortie["message"] = _message_livrable(sortie, conforme=conforme)
+    if design_modele is not None:
+        sortie["design_modele"] = {
+            "palette": design_modele["palette"],
+            "orientation": design_modele["orientation"],
+            "couleurs_dominantes": design_modele["couleurs_dominantes"],
+            "css_suggere": design_modele["css_suggere"],
+            "avertissements": design_modele["avertissements"],
+            "note": (
+                "Palette et CSS du modèle appliqués avant ton propre CSS "
+                "(le CSS de l'agent et css_supplementaire gardent la priorité)."
+            ),
+        }
+    sortie["message"] = _message_livrable(sortie, conforme=True)
+    if sortie.get("avertissements"):
+        sortie["message"] += (
+            " Des avertissements sont présents : les lire et les corriger "
+            "avant de présenter."
+        )
     _enregistrer_source(ctx, 
         sortie,
-        corps=corps_source,
-        meta={**payload, "contenu_html": corps_source},
+        corps=source_originale,
+        meta={**payload, "contenu_html": source_originale},
         graphiques=payload.get("graphiques"),
     )
     return sortie
@@ -997,8 +1326,8 @@ def _rendre(ctx: Any, payload: dict[str, Any]) -> dict[str, Any]:
             else []
         ),
         "message": (
-            "Aperçu prêt : appeler afficher_apercu_document pour montrer les "
-            "pages à l'utilisateur dans le fil."
+            "Aperçu prêt : les pages rendues s'ouvrent dans l'interface du "
+            "document. Regarde-les avant de présenter le livrable."
         ),
     }
     return sortie
@@ -1377,7 +1706,7 @@ def _message_livrable(sortie: dict[str, Any], conforme: bool) -> str:
     dossier métier et n'essaie jamais de le rattacher.
     """
     suite = (
-        "render_document puis afficher_apercu_document pour montrer le rendu, "
+        "render_document pour voir le rendu, "
         "et proposer_telechargement_document pour le fichier."
     )
     if sortie.get("non_classe"):

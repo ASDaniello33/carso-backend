@@ -21,8 +21,8 @@ import time
 import uuid as uuid_module
 from collections.abc import Iterator
 from pathlib import Path
-from uuid import uuid4
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine
@@ -168,7 +168,8 @@ def test_document_long_par_sections_aboutit(
 
 
 def test_remplacement_d_une_section_existante(outils: dict[str, Any]) -> None:
-    ouverture = _demarrer(outils)
+    # Type 'autre' : ce test porte sur le brouillon, pas sur l'ancrage d'une offre.
+    ouverture = _demarrer(outils, type_document="autre")
     identifiant = ouverture["brouillon_id"]
     _section(outils, identifiant, "<h1>1. Contexte</h1><p>Brouillon à corriger.</p>")
     _section(outils, identifiant, "<h1>2. Démarche</h1><p>Méthodologie.</p>")
@@ -381,7 +382,8 @@ def test_sans_plan_la_progression_reste_absente(outils: dict[str, Any]) -> None:
 def test_finaliser_apres_un_plan_complet(outils: dict[str, Any]) -> None:
     """Le plan guide l'écriture puis s'efface : la finalisation reste possible."""
     plan = ["Couverture", "Contexte", "Démarche"]
-    ouverture = _demarrer(outils, plan=plan)
+    # Type 'autre' : ce test porte sur le brouillon, pas sur l'ancrage d'une offre.
+    ouverture = _demarrer(outils, plan=plan, type_document="autre")
     identifiant = ouverture["brouillon_id"]
     for morceau in _sections_exemple():
         _assert_ok(_section(outils, identifiant, morceau))

@@ -1,12 +1,15 @@
 ---
 name: generation-document
 description: >
-  Produire un livrable DOCX ou PDF professionnel (rapport, proposition, devis,
-  compte rendu, lettre, CV, note) avec l'outil generer_document_professionnel :
-  le thème, la couverture, le sommaire numéroté et la pagination sont injectés
-  par le moteur. À charger dès qu'un document, un fichier ou un export est
-  demandé. generer_document_html reste la voie du document LIBRE (design écrit
-  par l'agent) ; generer_document(document_spec) celle de la structure imposée.
+  Produire un livrable DOCX, PDF, PPTX ou XLSX professionnel (rapport,
+  proposition, devis, compte rendu, lettre, CV, note) avec l'outil
+  generer_document_professionnel : thème CARSO par défaut, couverture,
+  sommaire numéroté et pagination, mais DESIGN LIBRE par CSS (<style>,
+  variables, polices, couleurs, alignements, images de fond, HTML en image,
+  modèle en image avec modele_image_id, décor de fond bg-image-html, images
+  HTML, animations/transitions PPTX). À charger dès qu'un document, un
+  fichier ou un export est demandé. C'est l'unique voie de document libre ;
+  generer_document(document_spec) reste celle de la structure imposée.
 ---
 
 # SKILL : génération de documents professionnels (DOCX / PDF / PPTX)
@@ -16,16 +19,25 @@ hiérarchisés, cohérents. Ton outil par défaut est **`generer_document_profes
 
 ## 1. Principe fondamental
 
-L'outil **injecte automatiquement un thème professionnel** : polices, couleurs,
+L'outil **fournit un thème professionnel par défaut** : palette, polices,
 marges, en-tête (titre), pied de page « 2 / 5 », couverture pleine page, sommaire
-avec numéros de page **calculés**.
+avec numéros de page **calculés**. Ce thème est une **base, jamais une prison** :
+tu écris le contenu du `<body>` ET le design que tu veux en CSS libre.
 
-- Tu écris **uniquement le contenu du `<body>`**, en HTML sémantique, avec les
-  classes ci-dessous.
-- Tu n'écris **pas** de `<style>`, pas de `style="color:…"`, pas de polices, pas
-  de tailles. Les balises `<style>`, `<script>`, `<iframe>`, `<form>` sont
-  **supprimées** par l'outil et signalées dans les avertissements.
-- Tu choisis seulement les paramètres :
+- Tu peux écrire une balise `<style>` dans `contenu_html`, des attributs
+  `style="…"` et/ou le paramètre `css_supplementaire` (feuille prioritaire).
+- Tu peux redéfinir n'importe quelle classe du thème (`.cover`, `table.data`,
+  `h1`, `.callout`…) : le CSS de l'agent vient APRÈS le thème dans la cascade.
+- Pour changer l'ambiance **de tous les formats** d'un coup, écris des variables
+  dans `:root` : `--primary`, `--accent`, `--soft`, `--callout`, `--fond`,
+  `--texte`, `--police-titres`, `--police-texte`.
+- `@page { margin: 12mm 15mm; }` règle les marges (PDF et DOCX).
+- `<script>`, `<iframe>`, `<form>` sont supprimés et signalés. Le CSS est
+  nettoyé (`@import`, `javascript:`, `expression()`, `url(file:)` retirés).
+- **Deux documents ne doivent pas se ressembler** : choisis une palette, une
+  typographie, une couverture et une mise en page adaptées au sujet et au public
+  (section 3, « Design libre », et skill `design-anthropic`).
+- Tu choisis aussi les paramètres :
 
 | Paramètre | Valeurs | Conseil |
 |---|---|---|
@@ -36,7 +48,8 @@ avec numéros de page **calculés**.
 | `orientation` | `portrait`, `paysage` | `paysage` si un tableau a plus de 6 colonnes |
 | `auteur` | texte | Toujours le renseigner si connu |
 | `nom_fichier` | texte sans extension | Optionnel (dérivé du titre sinon) |
-| `css_supplementaire` | CSS | **À éviter.** Sans effet sur un DOCX |
+| `css_supplementaire` | CSS libre | Prioritaire sur le `<style>` du document ; variables et styles de blocs traduits en DOCX/PPTX/XLSX, CSS complet en PDF |
+| `modele_image_id` | UUID d'un document image | Copie la palette et le design de l'image modèle (analyser d'abord avec `analyze_document_reference`) ; ton CSS reste prioritaire |
 
 ### Quel outil choisir
 
@@ -48,14 +61,22 @@ copier le modèle puis l'éditer  MODÈLE D'UNE ORGANISATION : son fichier est
                                  base64). Voie PRIORITAIRE dès qu'un modèle
                                  existe (skill docx-officiels ; outils exacts
                                  dans le bloc « modèle d'une organisation »).
-generer_document_professionnel   PAR DÉFAUT **sans modèle** : thème CARSO,
-                                 couverture, sommaire numéroté, avertissements.
-                                 format="pptx" = présentation 16:9 native (deck).
-generer_document_html            document LIBRE : l'utilisateur impose un design
-                                 ou une mise en page hors thème (CSS écrit par toi).
+generer_document_professionnel   PAR DÉFAUT **sans modèle**, y compris pour un
+                                 document LIBRE : thème CARSO de base + CSS
+                                 libre (design écrit par toi), couverture,
+                                 sommaire numéroté, avertissements.
+                                 format="pptx" = présentation 16:9 native (deck)
+                                 avec transitions/animations natives.
 generer_document(document_spec)  structure IMPOSÉE : sections et provenances
                                  obligatoires (offre technique/financière).
 ```
+
+### Direction artistique : charge `design-anthropic`
+
+Pour choisir le thème, composer une affiche, une présentation ou un document
+visuellement soigné, lis aussi le skill `design-anthropic` (principes de
+design, palettes prêtes à l'emploi, contrôle avant de présenter). Il complète
+ce guide : ici la mécanique des outils, là le choix du design.
 
 ### Un modèle existe ? Il fait loi
 
@@ -152,6 +173,65 @@ document, et c'est elle que l'interface affiche.
 
 ## 3. Composants disponibles
 
+### Design libre : CSS, variables, images, modèle en image
+
+**CSS libre** — alignements, tailles en `pt`/`em`, niveaux H1/H2/H3, couleurs
+(`#hex`, `rgb()`), polices (`Poppins`, `'Times New Roman'`…), marges/paddings,
+bordures, fonds, images de fond, sélecteurs de classe ou d'élément :
+
+```html
+<style>
+  :root { --primary: #7c2d12; --accent: #f59e0b; --fond: #fffbf5;
+          --police-titres: Poppins; --police-texte: Georgia; }
+  h1 { font-family: Poppins; color: #7c2d12; text-transform: uppercase;
+       letter-spacing: 1px; text-align: right; }
+  .cover { background: #7c2d12; background-image: url(image:fond); }
+  .cover-title { font-size: 40pt; color: #ffcc00; }
+  p.center { text-align: center; font-size: 12pt; color: #334155; }
+  .callout { background-color: #fef3c7; border-left: 5pt solid #f59e0b; }
+  @page { margin: 12mm 15mm; }
+</style>
+<section class="cover"><h1 class="cover-title">Titre</h1></section>
+<h1>1. Partie</h1>
+<p class="center">Paragraphe centré en 12 pt.</p>
+```
+
+Ce que chaque format sait faire du CSS :
+
+| Format | CSS appliqué |
+|---|---|
+| `pdf` | **Tout** par Chromium (flex/grid, dégradés, ombres, `@page`, polices). Le format le plus fidèle : à privilégier pour un design ambitieux |
+| `docx` | Styles natifs Word : paragraphes (alignement, taille, couleur, police, marges, fond, bordures), titres H1-H3, runs, tableaux, encadrés, couverture, `@page` (marges), fond de page `body` et image de fond de `.cover`/`body` (ancrée derrière le texte). flex/grid/absolute ne sont pas traduits |
+| `pptx` | Variables du thème (palette, polices) + style de **chaque** `<section class="slide" style="background-color:…; color:…; background-image:url(…); font-family:…">` : chaque diapositive peut avoir sa propre ambiance |
+| `xlsx` | `style="…"` et règles `<style>` des cellules (`color`, `background-color`, `font-family`, `font-size`, `text-align`, `font-weight`, `font-style`, `text-decoration`) + attributs `data-couleur`/`data-fond` en `#hex`, `data-police`, `data-italique`, `data-souligne` |
+
+**Images** (tous formats) :
+
+- URL distante : `<img src="https://…" alt="…">` — téléchargée, vérifiée et
+  embarquée par le serveur (aucune requête réseau au rendu) ;
+- stockage CARSO : `<figure data-image="id"></figure>` + paramètre `images`
+  (`document_id` ou `chemin` logique), ou `<img src="image:id">`, ou
+  `background-image: url(image:id)` dans le CSS ;
+- SVG inline : `<svg viewBox="…">` nettoyé (vectoriel en PDF, PNG ailleurs) ;
+- **HTML en image** : `<figure data-image-html data-width="800" data-height="400">…HTML+CSS…</figure>` — rendu en PNG (flex, grid, dégradés, coins arrondis) puis embarqué, avec sa `<figcaption>` ;
+- `data:image/…` accepté ; **les chemins disque (`file:`, `/…`, `C:…`) sont refusés** (avertissement) : passer par le stockage ou une URL.
+- En `xlsx`, une image va dans la feuille « Illustrations » ou à la cellule
+  visée (`data-feuille="Feuille" data-cellule="F4"`) ;
+- En `pptx`, `background-image` sur une `<section class="slide">` remplit la diapositive.
+
+**Copier le design d'une image modèle** :
+
+1. l'utilisateur dépose une image (capture d'une page, affiche, couverture) ;
+2. `analyze_document_reference(document_id=…)` accepte les images et renvoie
+   `style_spec` : `palette`, `couleurs_dominantes`, `css_suggere`,
+   `design_image` (orientation, bandeau) et `avertissements` ;
+3. `generer_document_professionnel(..., modele_image_id=…)` applique ce CSS
+   modèle **avant** le CSS de l'agent (le tien reste prioritaire) et renvoie
+   `design_modele`.
+
+Les polices ne se déduisent pas d'une image : fixe-les avec
+`--police-titres` / `--police-texte` d'après le modèle (ou `lire_image`).
+
 ### Page de couverture (documents de 3 pages ou plus)
 ```html
 <section class="cover">
@@ -162,14 +242,17 @@ document, et c'est elle que l'interface affiche.
 </section>
 ```
 La couverture est rendue sur une page séparée, sans en-tête ni numéro de page.
+Ne pas mettre de `<div class="page-break"></div>` juste après : la couverture
+est déjà une page à part et le saut produirait une page blanche.
 
 ### Sommaire (documents de 5 pages ou plus)
 ```html
-<nav class="toc"><h2>Sommaire</h2></nav>
+<nav class="toc" data-niveaux="3"><h2>Sommaire</h2></nav>
 <div class="page-break"></div>
 ```
-Laisse le `<nav>` **vide** : l'outil le remplit avec tous les H1 et H2 et calcule
-les numéros de page. Pas de sommaire pour un document de moins de 4 pages.
+Laisse le `<nav>` **vide** : l'outil le remplit avec les titres (H1-H2 par défaut,
+`data-niveaux="3"` pour inclure les H3) et calcule les numéros de page. Pas de
+sommaire pour un document de moins de 4 pages.
 
 ### Titres et introduction
 ```html
@@ -219,18 +302,25 @@ les numéros de page. Pas de sommaire pour un document de moins de 4 pages.
   <td>Colonne droite</td>
 </tr></table>
 ```
-C'est **la seule** façon de faire des colonnes (pas de flex, grid, float).
+`table.layout` est la façon **fidèle dans tous les formats** de faire des
+colonnes. En PDF uniquement, `display:flex`/`grid` fonctionnent (Chromium) ; en
+DOCX/PPTX ils ne sont pas traduits (avertissement).
 
 ### Divers
 | Besoin | Code |
 |---|---|
 | Saut de page | `<div class="page-break"></div>` |
 | Étiquette | `<span class="badge">Nouveau</span>` |
-| Image | `<figure><img src="chemin/local.png" alt="…"><figcaption>Figure 1 – Légende</figcaption></figure>` |
+| Chiffres clés | `<div class="kpi-ligne"><div class="kpi"><span class="valeur">4</span><span class="libelle">Lots</span></div>…</div>` (ou `table.kpi`) ; en PPTX : cartes natives |
+| Encadré titré | `<div class="boite"><h2>Titre</h2><p>Texte court.</p></div>` (ou `div.bandeau`) ; en PPTX : encadré séparé, titre en gras |
+| Image | `<figure><img src="https://…" alt="…"><figcaption>Figure 1 – Légende</figcaption></figure>` ou `<figure data-image="id"></figure>` + `images`. En DOCX : `float:left\|right` (habillage carré), `position:absolute` + `top`/`left`/`z-index` (devant ou derrière le texte), `width` et marges auto sont respectés |
+| Image de fond | `style="background-image:url(image:fond)"` (stockage) ou `url(https://…)` ; `body`/`.cover` en DOCX (ancrée derrière le texte), section `slide` en PPTX |
+| HTML en image | `<figure data-image-html data-width="800">…HTML+CSS…</figure>` |
 | Signature | `<div class="signature"><p>Antananarivo, le 10 octobre 2026</p><p><strong>Nom Prénom</strong><br>Fonction</p></div>` |
 
-En DOCX, utilise des images **locales** ou `data:image/...` : les URL `http(s)://`
-ne sont pas intégrées (avertissement explicite).
+Une image entre par **URL http(s)**, **stockage CARSO** (`data-image`,
+`image:id`, `url(image:id)`), data URI, SVG inline ou HTML en image. Les
+chemins disque (`file:`, `/…`, `C:…`) sont refusés avec un avertissement.
 
 ### Graphiques (barres, courbes, camembert, anneau)
 
@@ -242,7 +332,7 @@ l'endroit voulu, puis déclare les données dans le paramètre `graphiques` du t
 >
 > | Outil | Graphique | Illustration | SVG libre |
 > |---|---|---|---|
-> | `generer_document_professionnel` / `generer_document_html` | paramètre `graphiques` + ancre `<figure data-graphique>` | paramètre `illustrations` + ancre `<figure data-illustration>` | `<svg>` inline |
+> | `generer_document_professionnel` | paramètre `graphiques` + ancre `<figure data-graphique>` | paramètre `illustrations` + ancre `<figure data-illustration>` | `<svg>` inline |
 > | `generer_document` (`document_spec`) | bloc `{"type": "graphique", "variante": …}` | bloc `{"type": "illustration", "variante": …}` | bloc `{"type": "image", "svg": "…"}` |
 >
 > Le rendu suit le format : vectoriel en HTML, PNG en DOCX/PDF, image ancrée
@@ -400,11 +490,13 @@ même outil avec `format="pptx"` et un `contenu_html` en diapositives :
 <section class="slide">
   <h1>Synthèse</h1>
   <p class="lead">Le message clé en une phrase.</p>
-  <ul><li>Puce courte.</li><li>Puce courte.</li></ul>
-  <table class="kpi"><tr>
-    <td><span class="kpi-value">5 j</span><span class="kpi-label">Durée</span></td>
-  </tr></table>
-  <aside class="notes">Ce que je dis à l'oral — n'apparaît pas sur la diapo.</aside>
+  <div class="kpi-ligne">
+    <div class="kpi"><span class="valeur">5 j</span><span class="libelle">Durée</span></div>
+    <div class="kpi"><span class="valeur">12</span><span class="libelle">Participants</span></div>
+  </div>
+  <div class="boite"><h2>À retenir</h2><p>Un message court, une ou deux phrases.</p></div>
+  <div class="bandeau">Décision attendue avant le 30 juin.</div>
+  <aside class="notes">Ce que je dis à l'oral, hors diapositive.</aside>
 </section>
 ```
 
@@ -413,17 +505,22 @@ même outil avec `format="pptx"` et un `contenu_html` en diapositives :
 | `<section class="cover">` en premier | la couverture ouvre le deck |
 | UNE `<section class="slide">` par diapositive, `h1` = titre | une diapositive sans titre est muette |
 | 6 puces maximum, puce ≤ 180 caractères, ≤ 4 chiffres clés | une diapositive porte une idée, pas un document |
+| chiffres clés : cartes `div.kpi-ligne > div.kpi` (`.valeur` + `.libelle`) | rendues en cartes natives ; `table.kpi` reste accepté (bandeau de chiffres) |
+| messages et blocs : `div.boite` (titre `h2`/`h3` + `p`) ou `div.bandeau`, pas un `table.layout` | chaque encadré est un bloc distinct (fond, bordure, titre en gras), pas un tableau |
 | tableau ≤ 6 colonnes et ≤ 10 lignes | le reste est illisible projeté |
 | `aside.notes` sur chaque diapositive de contenu | notes présentateur PowerPoint |
 | `figure`/ancre `data-graphique` admises | converties en image PNG (PowerPoint ne lit pas le SVG) |
 | une idée visuelle = une diapo figure, texte en `notes` | une diapo illustrée se lit ; une diapo à 7 puces se saute |
 | figure seule ou bandeau large (frise, cycle) | automatiquement PLEINE LARGEUR dans la diapositive |
 
-Le moteur **refuse** une diapositive qui déborderait (« scinde la diapositive »)
-plutôt que de rogner ton texte : coupe-la en deux. Le retour porte
-`diapositives` (et non `pages`) ; `render_document` ne prévisualise pas un PPTX —
-relis le contenu de tes diapositives avant de présenter. `orientation` et
-`css_supplementaire` n'ont aucun effet sur un deck (16:9 fixe).
+Le moteur empile chaque bloc dans l'ordre du HTML (texte, chiffres clés,
+figure, tableau, encadrés), chacun à sa hauteur estimée : pas de bloc unique
+collé en bas, pas de grand vide central. Si une diapositive est « trop
+chargée » ou « trop haute », coupe-la en deux. Le retour porte `diapositives`
+(et non `pages`). Un deck revient avec un **PDF d'aperçu** (`documents.pdf`,
+une page par diapositive) : `render_document` le lit pour contrôler le rendu
+avant de présenter. `orientation` et `css_supplementaire` n'ont aucun effet sur
+un deck (16:9 fixe).
 
 ## 4. Recettes par type de document
 
@@ -463,9 +560,10 @@ Le retour porte `statut`, `nom`, `type_document`, `pages`, `avertissements`,
 
 | Avertissement | Correction |
 |---|---|
-| Balise `<style>` ignorée | Supprime le `<style>`, utilise les classes |
-| flex/grid/absolute/float détecté | Remplace par `table.layout` ou `table.kpi` |
-| Styles inline de couleur/police | Supprime les `style="…"` |
+| flex/grid/absolute/float détecté (DOCX/PPTX) | Rendu fidèle en PDF seulement (en DOCX, une image en `float`/`absolute` est gérée) : remplace par `table.layout`/`div.kpi-ligne` ou génère un PDF |
+| Image de fond CSS d'un bloc (DOCX) | En DOCX elle n'est posée que sur `body` et `.cover` : utilise une `<img>`, ces deux sélecteurs, ou génère un PDF |
+| Image locale refusée / Image distante non intégrée | Utilise `<figure data-image='id'>` + `images` (stockage), une URL `http(s)` valide, ou `url(image:id)` en CSS |
+| CSS : @import ou url(file:/javascript:) ignoré | Retire l'import ou l'URL interdite (aucune ressource externe n'entre dans le document) |
 | Syntaxe Markdown détectée | `**x**` → `<strong>x</strong>`, `## x` → `<h2>x</h2>` |
 | Placeholder détecté (`[Nom]`, `XXX`, lorem ipsum) | Mets la vraie valeur, ou demande-la à l'utilisateur |
 | Aucun titre `<h1>` | Ajoute une hiérarchie de titres |
@@ -519,13 +617,29 @@ Le retour porte `statut`, `nom`, `type_document`, `pages`, `avertissements`,
 
 ## 7. Contraintes techniques
 
-- Interdit : `display:flex`, `grid`, `position:absolute`, `float`, `<script>`,
-  `<style>`, polices externes.
+- `<script>`, `<iframe>`, `<form>` sont interdits (supprimés). Le CSS est
+  nettoyé : `@import`, `expression()`, `javascript:`, `url(file:)` retirés.
+- Tout le CSS standard est permis (alignements, tailles, couleurs, polices,
+  marges, fonds, images de fond, sélecteurs). Les polices doivent être
+  disponibles sur le serveur ou être des polices système : pas de `@import` de
+  police externe.
+- `display:flex`/`grid` sont fidèles en PDF (Chromium) ; en DOCX/PPTX ils sont
+  signalés et ignorés : utilise `table.layout`, `div.kpi-ligne` ou livre en PDF.
+  En DOCX, une **image** accepte `float:left|right` (habillage carré sur la
+  marge), `position:absolute` avec `top`/`left`/`right`/`bottom` et `z-index`
+  négatif (derrière le texte) ou positif (devant), la largeur CSS et
+  l'alignement (`text-align` hérité ou marges auto, centré par défaut). Les
+  autres `position:absolute` (texte) sont signalés et ignorés.
+- **Polices** : une liste CSS `font-family` est lue dans l'ordre ; la première
+  famille générique (`sans-serif`, `serif`, `monospace`) ou connue
+  (`Georgia`, `Arial`, `Calibri`, `Times New Roman`…) est retenue. Mets la
+  police système voulue en premier (`font-family: Georgia, serif`) pour éviter
+  une « police manquante » dans PowerPoint ou Word.
 - Le DOCX est un vrai document Word (styles Titre 1/2/3, sommaire Word, tableaux
   colorés, numéros de page). Word peut proposer de **mettre à jour les champs** à
   l'ouverture : c'est normal, préviens l'utilisateur d'accepter.
 - Le PDF est le rendu le plus fidèle (navigateur Chromium côté serveur) :
-  choisis-le par défaut.
+  choisis-le par défaut pour un design ambitieux.
 - Le rendu prend quelques secondes (chaque appel de l'outil) : c'est normal,
   n'appelle pas l'outil plusieurs fois avec le même contenu.
 
@@ -533,9 +647,10 @@ Le retour porte `statut`, `nom`, `type_document`, `pages`, `avertissements`,
 
 - [ ] Hiérarchie H1 > H2 > H3 respectée, sections numérotées si le document est long
 - [ ] Couverture si ≥ 3 pages, sommaire (vide) si ≥ 5 pages
-- [ ] Chiffres clés en `table.kpi`, tableaux en `table.data` avec `<thead>` et classe `num`
+- [ ] Chiffres clés en cartes `div.kpi-ligne > div.kpi` (ou `table.kpi`), tableaux en `table.data` avec `<thead>` et classe `num`
 - [ ] Au moins un `callout` pour le message principal
-- [ ] Aucun `<style>`, aucun `style="…"`, aucun Markdown, aucun placeholder
+- [ ] Design adapté au sujet (palette, police, couverture, mise en page) : pas le thème par défaut par réflexe
+- [ ] Aucun Markdown, aucun placeholder ; `<script>` absent ; chemins disque absents (images par stockage/URL/HTML en image)
 - [ ] `titre` et `auteur` renseignés, `theme` et `orientation` choisis
 - [ ] `type_document` pris dans le vocabulaire fermé, ancre seulement si réelle
 

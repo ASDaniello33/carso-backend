@@ -211,10 +211,10 @@ def _document_offre(
     offre_id: str,
     *,
     nom_fichier: str,
-    html: str,
+    contenu_html: str,
 ) -> tuple[dict[str, Any], str]:
     """Génère le document de l'offre et renvoie (sortie, texte réel du fichier)."""
-    sortie = outils["generer_document"].invoke(
+    sortie = outils["generer_document_professionnel"].invoke(
         {
             "format": "docx",
             "nom_fichier": nom_fichier,
@@ -223,7 +223,7 @@ def _document_offre(
             "entity_id": offre_id,
             "propose_par": DEFINITION.agent_id,
             "titre": nom_fichier,
-            "html": html,
+            "contenu_html": contenu_html,
         }
     )
     assert sortie["ok"] is True, sortie
@@ -294,11 +294,11 @@ class TestAmi:
             outils,
             offre["offre_id"],
             nom_fichier="Note d'interet - AMI 2026-07",
-            html=(
-                "<div class='h1'>Manifestation d'intérêt</div>"
-                "<p class='p'>Domaines d'expertise : formation professionnelle, "
+            contenu_html=(
+                "<h1>Manifestation d'intérêt</h1>"
+                "<p>Domaines d'expertise : formation professionnelle, "
                 "gestion de projets.</p>"
-                "<p class='p'>Références : (à compléter)</p>"
+                "<p>Références : (à compléter)</p>"
             ),
         )
         _verifier_livrable_acceptable(sortie, texte, autorises=set())
@@ -363,11 +363,15 @@ class TestAppelAPropositionAvecLots:
             outils,
             offres["fin-1"]["offre_id"],
             nom_fichier="Offre financière lot 1",
-            html=(
-                "<div class='h1'>Offre financière — lot 1</div>"
-                "<table class='tableau'><tr><th>Poste</th><th>Montant</th></tr>"
-                f"<tr><td>Expert formateur</td><td>{fourni}</td></tr>"
-                "<tr><td>Logistique</td><td>(à compléter)</td></tr></table>"
+            # Le tiret cadratin est dans le NOM, pas dans le contenu : il ne
+            # doit pas faire échouer le contrôle typographique du document.
+            contenu_html=(
+                "<h1>Offre financière lot 1</h1>"
+                "<table class='data'><thead><tr><th>Poste</th><th>Montant</th></tr>"
+                "</thead><tbody>"
+                f"<tr><td>Expert formateur</td><td class='num'>{fourni}</td></tr>"
+                "<tr><td>Logistique</td><td class='num'>(à compléter)</td></tr>"
+                "</tbody></table>"
             ),
         )
         _verifier_livrable_acceptable(sortie, texte, autorises=autorises)
@@ -483,11 +487,13 @@ class TestDonneesManquantes:
             outils,
             offre["offre_id"],
             nom_fichier="Budget prévisionnel",
-            html=(
-                "<div class='h1'>Budget prévisionnel</div>"
-                "<p class='p'>Montant global — (à compléter)</p>"
-                "<table class='tableau'><tr><th>Poste</th><th>Montant</th></tr>"
-                "<tr><td>Honoraires</td><td>(à compléter)</td></tr></table>"
+            contenu_html=(
+                "<h1>Budget prévisionnel</h1>"
+                "<p>Montant global — (à compléter)</p>"
+                "<table class='data'><thead><tr><th>Poste</th><th>Montant</th></tr>"
+                "</thead><tbody>"
+                "<tr><td>Honoraires</td><td class='num'>(à compléter)</td></tr>"
+                "</tbody></table>"
             ),
         )
         avertissements = _avertissements(premier)
@@ -498,11 +504,13 @@ class TestDonneesManquantes:
             outils,
             offre["offre_id"],
             nom_fichier="Budget prévisionnel corrigé",
-            html=(
-                "<div class='h1'>Budget prévisionnel</div>"
-                "<p class='p'>Montant global : (à compléter)</p>"
-                "<table class='tableau'><tr><th>Poste</th><th>Montant</th></tr>"
-                "<tr><td>Honoraires</td><td>(à compléter)</td></tr></table>"
+            contenu_html=(
+                "<h1>Budget prévisionnel</h1>"
+                "<p>Montant global : (à compléter)</p>"
+                "<table class='data'><thead><tr><th>Poste</th><th>Montant</th></tr>"
+                "</thead><tbody>"
+                "<tr><td>Honoraires</td><td class='num'>(à compléter)</td></tr>"
+                "</tbody></table>"
             ),
         )
         assert not _avertissements(corrige), _avertissements(corrige)
@@ -511,8 +519,10 @@ class TestDonneesManquantes:
         assert "0 MGA" not in texte and "0 Ar" not in texte
 
         # 3. Le premier jet reste une proposition datée, pas une officialisation.
+        # Le tiret cadratin n'est pas réécrit en silence : il est SIGNALÉ (1.),
+        # et c'est la version corrigée qui est ensuite déposée (2.).
         assert premier["statut"] == StatutDocument.PROPOSED.value
-        assert "—" not in texte_premier
+        assert "—" in texte_premier
 
 
 def _verifier_message_final(texte: str) -> None:
@@ -586,11 +596,16 @@ class TestBoucleCompleteScriptee:
                         "ancre": "offre",
                         "entity_id": offre["offre_id"],
                         "propose_par": DEFINITION.agent_id,
-                        "titre": "Offre technique lot 1",
-                        "html": (
-                            "<div class='h1'>Offre technique</div>"
-                            "<p class='p'>Méthodologie : (à compléter)</p>"
-                        ),
+                        "document_spec": {
+                            "metadata": {"titre": "Offre technique lot 1"},
+                            "blocs": [
+                                {"type": "titre", "niveau": 1, "texte": "Offre technique"},
+                                {
+                                    "type": "paragraphe",
+                                    "texte": "Méthodologie : (à compléter)",
+                                },
+                            ],
+                        },
                     },
                 ),
                 final_message(
@@ -652,12 +667,14 @@ class TestBoucleCompleteScriptee:
         # Le modèle scripté a bien fait tout le tour : aucune boucle en plus.
         assert modele.invocations == 1 + len(appels)
 
-        # En base, le document produit reste une proposition.
+        # En base, le document produit reste une proposition. Le livrable DOCX
+        # vient avec son PDF jumeau (aperçu) : les deux sont en proposition.
         with factory() as active:
-            document = active.scalars(
+            documents = active.scalars(
                 select(Document).where(Document.offre_id == UUID(offre["offre_id"]))
-            ).one()
-            assert document.statut == StatutDocument.PROPOSED.value
+            ).all()
+            assert documents
+            assert {d.statut for d in documents} == {StatutDocument.PROPOSED.value}
 
     def test_un_message_qui_declare_un_document_approuve_est_refuse(self) -> None:
         _verifier_message_final("Le document est prêt, en attente de validation.")

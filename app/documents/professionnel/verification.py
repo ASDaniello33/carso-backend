@@ -18,7 +18,9 @@ FORMULES_CREUSES = (
 RESTES_ASSISTANT = ("bien sûr !", "voici votre", "en tant qu'ia", "en tant qu'assistant")
 
 _RE_LAYOUT = re.compile(r"display\s*:\s*(flex|grid)|position\s*:\s*absolute|float\s*:", re.I)
-_RE_STYLE_INLINE = re.compile(r"""style\s*=\s*["'][^"']*(color|font|background)""", re.I)
+_RE_CSS_DANGEREUX = re.compile(
+    r"@import\b|url\(\s*['\"]?\s*(?:file:|javascript:|vbscript:|expression\s*\()", re.I
+)
 _RE_MARKDOWN = re.compile(r"\*\*[^*\n]+\*\*|^\s*#{1,3}\s+\w", re.M)
 _RE_PLACEHOLDER = re.compile(r"\[[A-ZÀ-ÖØ-Ý][^\]\n<>]{2,40}\]|\bXXX+\b|lorem ipsum", re.I)
 
@@ -37,6 +39,59 @@ DESSIN_SVG = (
     "rect", "circle", "ellipse", "line", "polyline", "polygon",
     "path", "text", "image", "use",
 )
+
+
+_RE_REGLE_CSS = re.compile(r"([^{}]+)\{([^{}]*)\}")
+_RE_DECL_IMAGE = re.compile(r"(?:float\s*:|position\s*:\s*absolute)", re.I)
+
+
+def _regles_pour_images(selecteur: str, classes_images: set[str]) -> bool:
+    """Vrai si chaque sélecteur d'une règle CSS ne vise que des images."""
+    for partie in selecteur.split(","):
+        morceaux = re.findall(r"[.#]?[\w-]+", partie.strip())
+        if not morceaux:
+            return False
+        dernier = morceaux[-1]
+        if dernier == "img":
+            continue
+        if dernier.startswith(".") and dernier[1:] in classes_images:
+            continue
+        return False
+    return True
+
+
+def _layout_non_traduit(html_sans_svg: str, format: str) -> bool:
+    """Reste-t-il une mise en page que le moteur natif ne sait pas traduire ?
+
+    Deux usages sont traduits et ne doivent donc pas déclencher l'avertissement :
+    ``.kpi-ligne { display: flex }`` (rangée de cartes KPI native en DOCX/PPTX)
+    et, en DOCX seulement, ``float``/``position: absolute`` sur une **image**
+    (ancre carrée ou ancrée devant/derrière le texte).
+    """
+    soup = BeautifulSoup(html_sans_svg, "html.parser")
+    classes_images = {
+        str(classe) for img in soup.find_all("img") for classe in (img.get("class") or [])
+    }
+
+    def _filtrer(regle: re.Match[str]) -> str:
+        selecteur, declarations = regle.group(1), regle.group(2)
+        if format == "docx" and _regles_pour_images(selecteur, classes_images):
+            declarations = _RE_DECL_IMAGE.sub("", declarations)
+        if re.search(r"\.kpi-ligne\b", selecteur):
+            declarations = re.sub(r"display\s*:\s*(flex|grid)", "", declarations, flags=re.I)
+        return f"{selecteur}{{{declarations}}}"
+
+    for bloc in soup.find_all("style"):
+        css = str(bloc.string or bloc.get_text() or "")
+        bloc.string = _RE_REGLE_CSS.sub(_filtrer, css)
+    if format == "docx":
+        for img in soup.find_all("img"):
+            style = _RE_DECL_IMAGE.sub("", img.get("style") or "")
+            if style.strip():
+                img["style"] = style
+            else:
+                img.attrs.pop("style", None)
+    return bool(_RE_LAYOUT.search(str(soup)))
 
 
 def _colonnes(table) -> int:
@@ -68,18 +123,31 @@ def verifier(contenu: str, format: str = "pdf", orientation: str = "portrait") -
     hors_svg = BeautifulSoup(contenu, "html.parser")
     for trace in hors_svg.find_all("svg"):
         trace.decompose()
+    # Le HTML destiné à ``data-image-html`` est rasterisé en image : ses
+    # styles (flex/grid…) ne sont pas interprétés par les moteurs DOCX/PPTX.
+    for attribut in ("data-image-html", "data-bg-image-html", "bg-image-html"):
+        for trace in hors_svg.find_all(attrs={attribut: True}):
+            trace.decompose()
     hors_svg_texte = str(hors_svg)
 
-    if soup.find("style"):
-        avertissements.append("Balise <style> ignorée : le thème est injecté automatiquement.")
+    css_document = "\n".join(
+        str(balise.string or balise.get_text() or "") for balise in soup.find_all("style")
+    )
+    if _RE_CSS_DANGEREUX.search(css_document):
+        avertissements.append(
+            "CSS : @import ou url(file:/javascript:) ignoré(e) — une ressource "
+            "externe n'entre pas dans le document."
+        )
     if soup.find("script"):
         avertissements.append("Balise <script> supprimée (interdite).")
-    if _RE_LAYOUT.search(hors_svg_texte):
+    # Le CSS libre est désormais honoré par le PDF (Chromium) et traduit par
+    # les moteurs natifs. flex/grid/position:absolute restent fidèles en PDF
+    # seulement : on le dit pour les formats natifs, sans bloquer l'agent.
+    if format in {"docx", "pptx"} and _layout_non_traduit(hors_svg_texte, format):
         avertissements.append(
-            "flex/grid/absolute/float détecté : utilise table.layout ou table.kpi."
+            "flex/grid/absolute/float détecté : fidèle en PDF seulement ; en "
+            "DOCX/PPTX, préfère table.layout ou génère un PDF."
         )
-    if _RE_STYLE_INLINE.search(hors_svg_texte):
-        avertissements.append("Styles inline de couleur/police détectés : laisse le thème gérer.")
     if _RE_MARKDOWN.search(texte if "<" in contenu else contenu):
         avertissements.append(
             "Syntaxe Markdown détectée (** ou #) : utilise <strong> et <h1>/<h2>."
@@ -131,6 +199,38 @@ def verifier(contenu: str, format: str = "pdf", orientation: str = "portrait") -
                     "local ou data:image."
                 )
                 break
+        # En DOCX, l'image de fond native est prise en charge sur body et
+        # .cover (ancre derrière le texte). Les autres blocs la reçoivent en
+        # PDF/PPTX : on le dit plutôt que de l'ignorer en silence.
+        fonds_non_portes = False
+        for regle in re.finditer(r"([^{}]+)\{([^{}]*)\}", css_document):
+            corps_regle = regle.group(2).lower()
+            if "background-image" not in corps_regle and not re.search(
+                r"background\s*:[^;]*url\(", corps_regle
+            ):
+                continue
+            selecteurs = [s.strip().lower() for s in regle.group(1).split(",")]
+            if any(
+                not any(cle in s for cle in ("body", "html", ":root", ".cover", ".page-"))
+                for s in selecteurs
+            ):
+                fonds_non_portes = True
+                break
+        for el in soup.find_all(style=True):
+            style = str(el.get("style") or "").lower()
+            if "background-image" in style or re.search(r"background\s*:[^;]*url\(", style):
+                classes_el = el.get("class") or []
+                if isinstance(classes_el, str):
+                    classes_el = classes_el.split()
+                if "cover" not in classes_el and el.name not in ("body", "html"):
+                    fonds_non_portes = True
+                    break
+        if fonds_non_portes:
+            avertissements.append(
+                "Image de fond CSS d'un bloc : rendue en PDF et PPTX ; en DOCX "
+                "elle n'est posée que sur body et .cover (sinon utiliser une "
+                "<img> ou générer un PDF)."
+            )
 
     avertissements.extend(verifier_graphiques(soup))
     avertissements.extend(verifier_svg(soup, format))

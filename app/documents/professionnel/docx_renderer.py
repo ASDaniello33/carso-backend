@@ -25,8 +25,12 @@ from docx.oxml.ns import qn
 from docx.shared import Mm, Pt, RGBColor
 from PIL import Image
 
+from app.documents.html_to_docx import set_page_background
+
+from .css_agent import normaliser_famille_police
 from .html_builder import DocumentPrepare
 from .rasterisation import dimension_px
+from .resolveur_css import ResolveurCSS
 from .themes import BORDURE, CALLOUT_VARIANTES, MUTED, TEXTE, Theme, get_theme
 
 POLICE = "Calibri"
@@ -120,6 +124,167 @@ def _ombrage(couleur: str) -> Any:
     return shd
 
 
+_ALIGN_DOCX = {
+    "left": WD_ALIGN_PARAGRAPH.LEFT,
+    "right": WD_ALIGN_PARAGRAPH.RIGHT,
+    "center": WD_ALIGN_PARAGRAPH.CENTER,
+    "justify": WD_ALIGN_PARAGRAPH.JUSTIFY,
+}
+
+
+def _ancre_image(
+    paragraphe,
+    donnees: bytes,
+    largeur_mm: float,
+    hauteur_mm: float,
+    *,
+    x_mm: float = 0.0,
+    y_mm: float = 0.0,
+    behind: bool = True,
+    wrap: str = "none",
+    position_h: str = "page",
+    position_v: str = "page",
+    align_h: str = "",
+    dist_mm: float = 0.0,
+) -> bool:
+    """Insère une image **ancrée** (flottante) dans un paragraphe.
+
+    Trois usages, tous en ``wp:anchor`` :
+
+    - fond de page / couverture : ``behind=True, wrap="none"`` — derrière le
+      texte, positionnée par rapport à la page ;
+    - image « devant le texte » (``behind=False``) : au-dessus du texte ;
+    - image flottante ``float:left|right`` : ``wrap="square"`` (habillage
+      carré) et ``position_h="margin"`` — le texte l'enveloppe.
+
+    Word n'a pas de propriété « background-image » : c'est cette ancre qui
+    porte l'image de fond.
+    """
+    from copy import deepcopy
+
+    try:
+        run = paragraphe.add_run()
+        inline = run.add_picture(
+            io.BytesIO(donnees), width=Mm(largeur_mm), height=Mm(hauteur_mm)
+        )._inline
+    except Exception:  # noqa: BLE001 - format non supporté
+        return False
+    drawing = inline.getparent()
+    if drawing is None:
+        return False
+    distance = str(int(Mm(dist_mm))) if dist_mm else "0"
+    anchor = OxmlElement("wp:anchor")
+    for cle, valeur in (
+        ("behindDoc", "1" if behind else "0"),
+        ("distT", distance),
+        ("distB", distance),
+        ("distL", distance),
+        ("distR", distance),
+        ("simplePos", "0"),
+        ("locked", "0"),
+        # 0 = l'ancre ignore la cellule : Word et WPS la placent par rapport à
+        # la PAGE. À 1, la couverture était rognée aux marges de la cellule
+        # (bande blanche en haut dans WPS, image non plein cadre).
+        ("layoutInCell", "1" if not (behind and position_h == "page") else "0"),
+        ("allowOverlap", "1"),
+        ("relativeHeight", "0" if behind else "2"),
+    ):
+        anchor.set(cle, valeur)
+    simple_pos = OxmlElement("wp:simplePos")
+    simple_pos.set("x", "0")
+    simple_pos.set("y", "0")
+    anchor.append(simple_pos)
+    for cote, position, depuis, alignement in (
+        ("positionH", x_mm, position_h, align_h),
+        ("positionV", y_mm, position_v, ""),
+    ):
+        el = OxmlElement(f"wp:{cote}")
+        el.set("relativeFrom", depuis)
+        if alignement:
+            noeud = OxmlElement("wp:align")
+            noeud.text = alignement
+        else:
+            noeud = OxmlElement("wp:posOffset")
+            noeud.text = str(int(Mm(position)))
+        el.append(noeud)
+        anchor.append(el)
+    extent = OxmlElement("wp:extent")
+    extent.set("cx", str(int(Mm(largeur_mm))))
+    extent.set("cy", str(int(Mm(hauteur_mm))))
+    anchor.append(extent)
+    effect = OxmlElement("wp:effectExtent")
+    for cote in ("l", "t", "r", "b"):
+        effect.set(cote, "0")
+    anchor.append(effect)
+    if wrap == "square":
+        carre = OxmlElement("wp:wrapSquare")
+        carre.set("wrapText", "bothSides")
+        anchor.append(carre)
+    else:
+        anchor.append(OxmlElement("wp:wrapNone"))
+    anchor.append(deepcopy(inline.docPr))
+    cadre = inline.find(qn("wp:cNvGraphicFramePr"))
+    anchor.append(deepcopy(cadre) if cadre is not None else OxmlElement("wp:cNvGraphicFramePr"))
+    graphic = inline.find(qn("a:graphic"))
+    if graphic is None:
+        return False
+    anchor.append(deepcopy(graphic))
+    drawing.replace(inline, anchor)
+    return True
+
+
+def _longueur_mm(valeur: str | None, reference_mm: float) -> float | None:
+    """Longueur CSS en millimètres (``12pt``, ``40%``, ``2cm``, ``96px``…)."""
+    if not valeur:
+        return None
+    brut = str(valeur).strip().lower()
+    m = re.fullmatch(r"(-?\d+(?:[.,]\d+)?)\s*(mm|cm|in|pt|px|%)?", brut)
+    if not m:
+        return None
+    nombre = float(m.group(1).replace(",", "."))
+    unite = m.group(2) or "px"
+    if unite == "mm":
+        return nombre
+    if unite == "cm":
+        return nombre * 10.0
+    if unite == "in":
+        return nombre * 25.4
+    if unite == "pt":
+        return nombre * 25.4 / 72.0
+    if unite == "%":
+        return reference_mm * nombre / 100.0
+    return nombre * 25.4 / 96.0
+
+
+def _composer_fond_page(
+    donnees: bytes,
+    couleur: str | None,
+    largeur_mm: float,
+    hauteur_mm: float,
+) -> bytes:
+    """Bitmap plein cadre : couleur de fond sous l'image de couverture."""
+    from PIL import Image as _Image
+
+    try:
+        largeur_px = max(1, int(round(largeur_mm / 25.4 * 110)))
+        hauteur_px = max(1, int(round(hauteur_mm / 25.4 * 110)))
+        teinte = (255, 255, 255, 0)
+        hexa = (couleur or "").lstrip("#")
+        if len(hexa) == 6:
+            teinte = tuple(  # type: ignore[assignment]
+                int(hexa[i : i + 2], 16) for i in (0, 2, 4)
+            ) + (255,)
+        base = _Image.new("RGBA", (largeur_px, hauteur_px), teinte)
+        with _Image.open(io.BytesIO(donnees)) as source:
+            image = source.convert("RGBA").resize((largeur_px, hauteur_px))
+        base.paste(image, (0, 0), image)
+        sortie = io.BytesIO()
+        base.convert("RGB").save(sortie, format="PNG")
+        return sortie.getvalue()
+    except Exception:  # noqa: BLE001 - image illisible : l'original reste utilisable
+        return donnees
+
+
 def _definir_police(rpr, nom: str) -> None:
     rfonts = rpr.get_or_add_rFonts()
     for attribut in ("w:asciiTheme", "w:hAnsiTheme", "w:eastAsiaTheme", "w:cstheme"):
@@ -178,6 +343,22 @@ def _classes(el: Tag) -> list[str]:
     return [str(classe) for classe in valeur]
 
 
+def _carte_kpi(el: Tag) -> tuple[Tag | None, Tag | None]:
+    """Une carte de chiffre clé HTML : ``.valeur`` (ou ``.kpi-value``) + libellé."""
+    valeur = el.find(class_="valeur") or el.find(class_="kpi-value")
+    libelle = el.find(class_="libelle") or el.find(class_="kpi-label")
+    return valeur, libelle
+
+
+def _cartes_kpi_div(el: Tag) -> list[Tag]:
+    """Cartes ``div.kpi`` d'un conteneur (``.kpi-ligne``) → rangée de cartes native."""
+    return [
+        enfant
+        for enfant in el.find_all("div", recursive=False)
+        if "kpi" in _classes(enfant) and _carte_kpi(enfant)[0] is not None
+    ]
+
+
 def _nettoyer_cellule(cell) -> None:
     """Supprime le paragraphe vide initial d'une cellule (une cellule finit par un paragraphe)."""
     tc = cell._tc
@@ -192,10 +373,12 @@ def _nettoyer_cellule(cell) -> None:
 # --------------------------------------------------------------------------- styles & page
 def _configurer_styles(doc, t: Theme) -> None:
     styles = doc.styles
+    police_texte = t.police_texte or POLICE
+    police_titres = t.police_titres or police_texte
     normal = styles["Normal"]
-    _definir_police(normal.element.get_or_add_rPr(), POLICE)
+    _definir_police(normal.element.get_or_add_rPr(), police_texte)
     normal.font.size = Pt(10.5)
-    normal.font.color.rgb = _rgb(TEXTE)
+    normal.font.color.rgb = _rgb(t.texte or TEXTE)
     normal.paragraph_format.space_after = Pt(6)
     normal.paragraph_format.line_spacing = 1.15
 
@@ -205,7 +388,7 @@ def _configurer_styles(doc, t: Theme) -> None:
         ("Heading 3", 11.5, t.accent, 10, 3),
     ):
         style = styles[nom]
-        _definir_police(style.element.get_or_add_rPr(), POLICE)
+        _definir_police(style.element.get_or_add_rPr(), police_titres)
         style.font.size = Pt(taille)
         style.font.bold = True
         style.font.italic = False
@@ -243,18 +426,30 @@ def _configurer_styles(doc, t: Theme) -> None:
             pass
 
 
-def _configurer_page(doc, titre: str, paysage: bool, avec_couverture: bool) -> None:
+def _configurer_page(
+    doc,
+    titre: str,
+    paysage: bool,
+    avec_couverture: bool,
+    t: Theme | None = None,
+    marges_mm: dict[str, float] | None = None,
+) -> None:
     section = doc.sections[0]
     section.page_width, section.page_height = (Mm(297), Mm(210)) if paysage else (Mm(210), Mm(297))
     section.orientation = WD_ORIENT.LANDSCAPE if paysage else WD_ORIENT.PORTRAIT
-    section.top_margin, section.bottom_margin = Mm(24), Mm(20)
-    section.left_margin = section.right_margin = Mm(18)
+    marges = marges_mm or {"top": 24.0, "bottom": 20.0, "left": 18.0, "right": 18.0}
+    section.top_margin = Mm(marges.get("top", 24))
+    section.bottom_margin = Mm(marges.get("bottom", 20))
+    section.left_margin = Mm(marges.get("left", 18))
+    section.right_margin = Mm(marges.get("right", 18))
     section.header_distance = section.footer_distance = Mm(10)
     section.different_first_page_header_footer = avec_couverture
 
+    police = (t.police_texte if t is not None else "") or POLICE
     entete = section.header.paragraphs[0]
     run = entete.add_run(titre)
     run.font.size = Pt(8)
+    run.font.name = police
     run.font.color.rgb = _rgb(MUTED)
     _bordure_paragraphe(entete._p.get_or_add_pPr(), "bottom", BORDURE, 4, 4)
 
@@ -265,6 +460,7 @@ def _configurer_page(doc, titre: str, paysage: bool, avec_couverture: bool) -> N
     _champ(pied, "NUMPAGES", "1")
     for r in pied.runs:
         r.font.size = Pt(8)
+        r.font.name = police
         r.font.color.rgb = _rgb(MUTED)
 
 
@@ -322,6 +518,9 @@ class _Rendu:
         largeur_utile_mm: float,
         hauteur_couverture_mm: float,
         hauteur_utile_mm: float,
+        resolveur: ResolveurCSS | None = None,
+        largeur_page_mm: float = 210.0,
+        hauteur_page_mm: float = 297.0,
     ):
         self.doc = doc
         self.t = theme
@@ -329,7 +528,10 @@ class _Rendu:
         self.largeur_utile_mm = largeur_utile_mm
         self.hauteur_couverture_mm = hauteur_couverture_mm
         self.hauteur_utile_mm = hauteur_utile_mm
+        self.resolveur = resolveur
         self.a_sommaire = False
+        self.largeur_page_mm = largeur_page_mm
+        self.hauteur_page_mm = hauteur_page_mm
 
     # ---- utilitaires
     def _style(self, nom: str):
@@ -337,6 +539,120 @@ class _Rendu:
             return self.doc.styles[nom]
         except KeyError:
             return None
+
+    def _st(self, el: Tag | None) -> dict[str, Any]:
+        """Style CSS résolu de l'élément (dict vide sans CSS agent)."""
+        if el is None or self.resolveur is None:
+            return {}
+        return self.resolveur.style(el)
+
+    def _explicite(self, el: Tag | None, propriete: str) -> bool:
+        st = self._st(el)
+        return bool(self.resolveur is not None and st and self.resolveur.explicite(st, propriete))
+
+    def _declaration(self, el: Tag | None, *noms: str) -> str:
+        """Dernière déclaration CSS résolue (règle ou style=) pour un nom.
+
+        Sert aux propriétés que Word ne connaît pas via ``compute_style`` :
+        ``float``, ``position``, ``top``, ``left``, ``z-index``, ``width``.
+        """
+        st = self._st(el)
+        declarations = st.get("_declarations") or {}
+        for nom in noms:
+            valeur = declarations.get(nom)
+            if valeur not in (None, ""):
+                return str(valeur).strip()
+        return ""
+
+    def _fond_explicite(self, el: Tag | None) -> str | None:
+        st = self._st(el)
+        if not st or self.resolveur is None:
+            return None
+        if not self.resolveur.explicite(st, "background-color"):
+            return None
+        couleur = st.get("background-color")
+        return f"#{str(couleur).lstrip('#')}" if couleur else None
+
+    def _fmt_css(self, el: Tag | None, fmt: dict | None = None) -> dict:
+        """Fusionne le CSS explicitement écrit pour ``el`` dans le format de run."""
+        f = dict(fmt or {})
+        st = self._st(el)
+        if not st or self.resolveur is None or el is None:
+            return f
+        r = self.resolveur
+        if r.explicite(st, "color") and st.get("color"):
+            f["couleur"] = f"#{str(st['color']).lstrip('#')}"
+        if r.explicite(st, "font-size") and st.get("font-size-pt"):
+            try:
+                f["taille"] = max(6.0, min(96.0, float(st["font-size-pt"])))
+            except (TypeError, ValueError):
+                pass
+        if r.explicite(st, "font-family") and st.get("font-family"):
+            police = normaliser_famille_police(str(st["font-family"]))
+            if police:
+                f["police"] = police
+        if r.explicite(st, "font-weight"):
+            f["bold"] = bool(st.get("bold"))
+        if r.explicite(st, "font-style"):
+            f["italic"] = bool(st.get("italic"))
+        if r.explicite(st, "text-decoration"):
+            f["underline"] = bool(st.get("underline"))
+        return f
+
+    def _appliquer_css_paragraphe(self, p, el: Tag | None) -> None:
+        """Traduit le CSS du bloc (alignement, marges, fond, bordures) en Word."""
+        st = self._st(el)
+        if not st or self.resolveur is None:
+            return
+        r = self.resolveur
+        pf = p.paragraph_format
+        if r.explicite(st, "text-align"):
+            alignement = _ALIGN_DOCX.get(str(st.get("text-align") or "").lower())
+            if alignement is not None:
+                p.alignment = alignement
+        if r.explicite(st, "margin") or r.explicite(st, "padding"):
+            mt, mr, mb, ml = st.get("margin") or (0, 0, 0, 0)
+            pt_, pr_, pb_, pl_ = st.get("padding") or (0, 0, 0, 0)
+            if mt or pt_:
+                pf.space_before = Pt(max(0.0, mt + pt_))
+            if mb or pb_:
+                pf.space_after = Pt(max(0.0, mb + pb_))
+            if ml or pl_:
+                pf.left_indent = Pt(max(0.0, ml + pl_))
+            if mr or pr_:
+                pf.right_indent = Pt(max(0.0, mr + pr_))
+        if r.explicite(st, "line-height") and st.get("line-height"):
+            brut = str(st["line-height"]).strip().lower()
+            try:
+                if brut.endswith("pt"):
+                    pf.line_spacing = Pt(float(brut[:-2]))
+                elif brut.endswith("%"):
+                    pf.line_spacing = float(brut[:-1]) / 100.0
+                else:
+                    pf.line_spacing = float(brut)
+            except (TypeError, ValueError):
+                pass
+        fond = self._fond_explicite(el)
+        ppr = p._p.get_or_add_pPr()
+        if fond:
+            _placer(ppr, _ombrage(fond), ORDRE_PPR)
+        if r.explicite(st, "border"):
+            for cote, bordure in (st.get("border") or {}).items():
+                if not bordure or cote not in ("top", "bottom", "left", "right"):
+                    continue
+                try:
+                    largeur = float(bordure.get("width_pt") or 0)
+                except (TypeError, ValueError):
+                    largeur = 0.0
+                couleur = bordure.get("color")
+                if largeur > 0 and couleur:
+                    _bordure_paragraphe(
+                        ppr,
+                        cote,
+                        f"#{str(couleur).lstrip('#')}",
+                        max(2, min(48, int(round(largeur * 8)))),
+                        2,
+                    )
 
     def _espace(self, cont) -> None:
         p = cont.add_paragraph()
@@ -384,8 +700,11 @@ class _Rendu:
         self.blocs(cell, element.contents)
         _nettoyer_cellule(cell)
 
-    def _paragraphe(self, cont, noeuds, style=None, fmt=None):
+    def _paragraphe(self, cont, noeuds, style=None, fmt=None, el: Tag | None = None):
         p = cont.add_paragraph(style=style)
+        if el is not None:
+            fmt = self._fmt_css(el, fmt)
+            self._appliquer_css_paragraphe(p, el)
         self.inline(p, noeuds, fmt)
         self._rogner(p)
         return p
@@ -420,9 +739,9 @@ class _Rendu:
         nom = el.name
         classes = _classes(el)
         if nom in ("h1", "h2", "h3", "h4", "h5", "h6"):
-            self._paragraphe(cont, el.contents, style=f"Heading {min(int(nom[1]), 3)}")
+            self._paragraphe(cont, el.contents, style=f"Heading {min(int(nom[1]), 3)}", el=el)
         elif nom == "p":
-            self._paragraphe(cont, el.contents, style="Lead" if "lead" in classes else None)
+            self._paragraphe(cont, el.contents, style="Lead" if "lead" in classes else None, el=el)
         elif nom in ("ul", "ol"):
             self.liste(cont, el, nom == "ol", niveau_liste)
         elif nom == "table":
@@ -457,8 +776,24 @@ class _Rendu:
                 run = p.add_run(ligne)
                 _definir_police(run._r.get_or_add_rPr(), "Consolas")
                 run.font.size = Pt(9)
+        elif nom == "div" and (
+            ("kpi" in classes and _carte_kpi(el)[0] is not None)
+            or bool(_cartes_kpi_div(el))
+        ):
+            # Cartes de chiffres clés (div.kpi avec .valeur/.libelle) : rangée
+            # native de cartes au lieu d'un paragraphe qui collait tout.
+            self.kpi_cartes(cont, el)
         else:  # div, section, article, header, footer, main...
-            self.blocs(cont, el.contents, niveau_liste)
+            fond = self._fond_explicite(el)
+            if fond:
+                table = cont.add_table(rows=1, cols=1)
+                self._preparer_table(table, SANS_BORDURE, marges=(80, 140, 80, 140))
+                cellule = table.cell(0, 0)
+                self._style_cellule(cellule, fond=fond)
+                self._remplir(cellule, el)
+                self._espace(cont)
+            else:
+                self.blocs(cont, el.contents, niveau_liste)
 
     # ---- niveau texte
     def inline(self, p, noeuds, fmt: dict | None = None) -> None:
@@ -477,7 +812,7 @@ class _Rendu:
                 continue
             nom = n.name
             classes = _classes(n)
-            f = dict(fmt)
+            f = self._fmt_css(n, fmt)
             if nom == "br":
                 p.add_run().add_break()
                 continue
@@ -559,7 +894,7 @@ class _Rendu:
                 for c in li.contents
                 if not (isinstance(c, Tag) and c.name in ("ul", "ol"))
             ]
-            p = self._paragraphe(cont, contenu, style=style)
+            p = self._paragraphe(cont, contenu, style=style, el=li)
             if num_id is not None:
                 numpr = p._p.get_or_add_pPr().get_or_add_numPr()
                 numpr.get_or_add_ilvl().val = 0
@@ -623,17 +958,22 @@ class _Rendu:
                     {"top": (12, self.t.primary)} if section == "tfoot" else None
                 )
                 self._style_cellule(cell, fond=fond, bordures=bordures_ligne)
+                fond_css = self._fond_explicite(c)
+                if fond_css:
+                    self._style_cellule(cell, fond=fond_css)
                 self._remplir(cell, c)
                 droite = "num" in _classes(c)
+                couleur_css = self._fmt_css(c, {}).get("couleur")
                 for p in cell.paragraphs:
                     p.paragraph_format.space_after = Pt(0)
-                    if droite:
+                    if droite and not self._explicite(c, "text-align"):
                         p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
                     for r in p.runs:
                         if section == "thead":
                             r.bold = True
-                            r.font.color.rgb = _rgb(BLANC)
-                        elif section == "tfoot":
+                            if not couleur_css:
+                                r.font.color.rgb = _rgb(BLANC)
+                        elif section == "tfoot" and not self._explicite(c, "font-weight"):
                             r.bold = True
                 j += span
         self._espace(cont)
@@ -662,22 +1002,90 @@ class _Rendu:
                     marges=(140, 200, 140, 200) if j else (140, 0, 140, 200),
                 )
                 cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.TOP
+                fond_css = self._fond_explicite(td)
+                if fond_css:
+                    self._style_cellule(cell, fond=fond_css)
                 valeur = td.find(class_="kpi-value")
                 label = td.find(class_="kpi-label") if valeur is not None else None
+                cible_valeur = valeur or td
+                fmt_valeur = self._fmt_css(cible_valeur, {})
                 p = cell.paragraphs[0]
-                p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+                alignement = _ALIGN_DOCX.get(str(self._st(td).get("text-align") or "").lower())
+                p.alignment = alignement or WD_ALIGN_PARAGRAPH.LEFT
                 p.paragraph_format.space_after = Pt(2)
-                run = p.add_run((valeur or td).get_text(" ", strip=True))
+                run = p.add_run(cible_valeur.get_text(" ", strip=True))
                 run.bold = True
-                run.font.size = Pt(20)
-                run.font.color.rgb = _rgb(self.t.primary)
+                run.font.size = Pt(fmt_valeur.get("taille") or 20)
+                run.font.color.rgb = _rgb(fmt_valeur.get("couleur") or self.t.primary)
+                if fmt_valeur.get("police"):
+                    _definir_police(run._r.get_or_add_rPr(), fmt_valeur["police"])
                 if label is not None:
+                    fmt_label = self._fmt_css(label, {})
                     p2 = cell.add_paragraph()
-                    p2.alignment = WD_ALIGN_PARAGRAPH.LEFT
+                    p2.alignment = alignement or WD_ALIGN_PARAGRAPH.LEFT
                     p2.paragraph_format.space_after = Pt(0)
                     r2 = p2.add_run(label.get_text(" ", strip=True).upper())
-                    r2.font.size = Pt(8)
-                    r2.font.color.rgb = _rgb(MUTED)
+                    r2.font.size = Pt(fmt_label.get("taille") or 8)
+                    r2.font.color.rgb = _rgb(fmt_label.get("couleur") or MUTED)
+                    if fmt_label.get("police"):
+                        _definir_police(r2._r.get_or_add_rPr(), fmt_label["police"])
+        self._espace(cont)
+
+    def kpi_cartes(self, cont, el: Tag) -> None:
+        """Cartes ``div.kpi`` (`.valeur` + `.libelle`) → table native 1 × N."""
+        cartes = (
+            [el] if "kpi" in _classes(el) and _carte_kpi(el)[0] is not None
+            else _cartes_kpi_div(el)
+        )
+        if not cartes:
+            return
+        table = cont.add_table(rows=1, cols=len(cartes))
+        self._preparer_table(table, SANS_BORDURE, marges=(0, 0, 0, 0), espacement=120)
+        for j, carte in enumerate(cartes):
+            cell = table.cell(0, j)
+            fond = self._fond_explicite(carte) or self.t.callout
+            bord = self.t.primary
+            bordures_css = (
+                self._st(carte).get("border") if self._explicite(carte, "border") else None
+            )
+            if bordures_css:
+                for cote in ("top", "left", "right", "bottom"):
+                    bordure = bordures_css.get(cote)
+                    if bordure and bordure.get("color"):
+                        bord = f"#{str(bordure['color']).lstrip('#')}"
+                        break
+            self._style_cellule(
+                cell,
+                fond=fond,
+                bordures={
+                    "top": (24, bord),
+                    "left": (4, self.t.primary),
+                    "bottom": (4, BORDURE),
+                    "right": (4, BORDURE),
+                },
+                marges=(120, 140, 120, 140),
+            )
+            cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+            valeur, libelle = _carte_kpi(carte)
+            alignement = _ALIGN_DOCX.get(
+                str(self._st(carte).get("text-align") or "").lower()
+            ) or WD_ALIGN_PARAGRAPH.CENTER
+            if valeur is not None:
+                fmt = self._fmt_css(
+                    valeur, {"taille": 22, "couleur": self.t.primary, "bold": True}
+                )
+                p = cell.paragraphs[0]
+                p.alignment = alignement
+                p.paragraph_format.space_after = Pt(2)
+                run = p.add_run(valeur.get_text(" ", strip=True))
+                self._appliquer(run, {**fmt, "bold": True})
+            if libelle is not None:
+                fmt_l = self._fmt_css(libelle, {"taille": 9, "couleur": MUTED})
+                p2 = cell.add_paragraph()
+                p2.alignment = alignement
+                p2.paragraph_format.space_after = Pt(0)
+                r2 = p2.add_run(libelle.get_text(" ", strip=True))
+                self._appliquer(r2, fmt_l)
         self._espace(cont)
 
     def layout(self, cont, el: Tag) -> None:
@@ -700,6 +1108,16 @@ class _Rendu:
         classes = _classes(el)
         bord, fond = next((CALLOUT_VARIANTES[v] for v in CALLOUT_VARIANTES if v in classes),
                           (self.t.accent, self.t.callout))
+        fond_css = self._fond_explicite(el)
+        if fond_css:
+            fond = fond_css
+        bordures_css = self._st(el).get("border") if self._explicite(el, "border") else None
+        if bordures_css:
+            for cote in ("left", "right", "top", "bottom"):
+                bordure = bordures_css.get(cote)
+                if bordure and bordure.get("color"):
+                    bord = f"#{str(bordure['color']).lstrip('#')}"
+                    break
         table = cont.add_table(rows=1, cols=1)
         self._preparer_table(table, SANS_BORDURE, marges=(100, 160, 100, 160))
         cell = table.cell(0, 0)
@@ -721,9 +1139,35 @@ class _Rendu:
         ligne.height = Mm(self.hauteur_couverture_mm)
         ligne.height_rule = WD_ROW_HEIGHT_RULE.EXACTLY
         cell = table.cell(0, 0)
-        self._style_cellule(cell, fond=self.t.primary, marges=(0, 800, 0, 800))
+        st = self._st(el)
+        # Aucune couleur de fond par défaut : la couverture reste neutre tant
+        # que l'agent n'écrit pas ``.cover { background-color: … }``.
+        fond = self._fond_explicite(el)
+        # Image de fond (``.cover { background-image }``, ``data-bg-image-html``) :
+        # une cellule teintée la masquait dans Word — l'image du PDF était
+        # invisible, cachée derrière le « conteneur » qui porte le titre. Ici
+        # la couleur est composée SOUS l'image, l'image est ancrée plein cadre
+        # derrière le texte, et la cellule reste transparente.
+        image_fond = st.get("background-image") if st else ""
+        donnees_fond = self._source_image(str(image_fond)) if image_fond else None
+        if donnees_fond is not None:
+            donnees_fond = _composer_fond_page(
+                donnees_fond, fond, self.largeur_page_mm, self.hauteur_page_mm
+            )
+            fond = None
+        self._style_cellule(cell, fond=fond, marges=(0, 800, 0, 800))
         cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.TOP
-        blanc = {"couleur": BLANC}
+        couleur_texte = self.t.texte or TEXTE
+        if (
+            self.resolveur is not None
+            and st
+            and self.resolveur.explicite(st, "color")
+            and st.get("color")
+        ):
+            couleur_texte = f"#{str(st['color']).lstrip('#')}"
+        blanc = {"couleur": couleur_texte}
+        police_titres = self.t.police_titres or self.t.police_texte or POLICE
+        police_texte = self.t.police_texte or POLICE
 
         label = el.find(class_="cover-label")
         titre = el.find(class_="cover-title") or el.find("h1")
@@ -734,28 +1178,71 @@ class _Rendu:
         premier = cell.paragraphs[0]
         premier.paragraph_format.space_before = Mm(self.hauteur_couverture_mm * 0.22)
         premier.paragraph_format.space_after = Pt(10)
+        if donnees_fond is not None:
+            _ancre_image(
+                premier,
+                donnees_fond,
+                self.largeur_page_mm,
+                self.hauteur_page_mm,
+            )
         if label is not None:
-            run = premier.add_run(label.get_text(" ", strip=True).upper())
+            # Casse conservée : l'aperçu PDF ne met pas le libellé en capitales.
+            run = premier.add_run(label.get_text(" ", strip=True))
             run.bold = True
             run.font.size = Pt(9)
-            run.font.color.rgb = _rgb(BLANC)
+            run.font.color.rgb = _rgb(couleur_texte)
+            fmt_label = self._fmt_css(
+                label, {**blanc, "bold": True, "taille": 9, "police": police_titres}
+            )
+            run.bold = bool(fmt_label.get("bold", True))
+            if fmt_label.get("taille"):
+                run.font.size = Pt(fmt_label["taille"])
+            if fmt_label.get("couleur"):
+                run.font.color.rgb = _rgb(fmt_label["couleur"])
+            if fmt_label.get("police"):
+                _definir_police(run._r.get_or_add_rPr(), fmt_label["police"])
+            # Alignement hérité de la couverture (``.cover { text-align: center }``)
+            # ou écrit sur le libellé.
+            self._appliquer_css_paragraphe(premier, label)
         if titre is not None:
             p = cell.add_paragraph()
             p.paragraph_format.space_after = Pt(12)
             p.paragraph_format.line_spacing = 1.0
-            self.inline(p, titre.contents, {**blanc, "bold": True, "taille": 32})
+            self._appliquer_css_paragraphe(p, titre)
+            self.inline(
+                p,
+                titre.contents,
+                self._fmt_css(
+                    titre, {**blanc, "bold": True, "taille": 32, "police": police_titres}
+                ),
+            )
         if sous_titre is not None:
             p = cell.add_paragraph()
-            self.inline(p, sous_titre.contents, {**blanc, "taille": 14})
+            self._appliquer_css_paragraphe(p, sous_titre)
+            self.inline(
+                p,
+                sous_titre.contents,
+                self._fmt_css(sous_titre, {**blanc, "taille": 14, "police": police_texte}),
+            )
         for autre in el.find_all(recursive=False):
             if autre not in connus:
                 p = cell.add_paragraph()
-                self.inline(p, autre.contents, dict(blanc))
+                self._appliquer_css_paragraphe(p, autre)
+                self.inline(
+                    p,
+                    autre.contents,
+                    self._fmt_css(autre, {**blanc, "police": police_texte}),
+                )
         if meta is not None:
             p = cell.add_paragraph()
             p.paragraph_format.space_before = Mm(self.hauteur_couverture_mm * 0.30)
-            _bordure_paragraphe(p._p.get_or_add_pPr(), "top", BLANC, 4, 6)
-            self.inline(p, meta.contents, {**blanc, "taille": 10})
+            _bordure_paragraphe(p._p.get_or_add_pPr(), "top", couleur_texte, 4, 6)
+            self._appliquer_css_paragraphe(p, meta)
+            self.inline(
+                p,
+                meta.contents,
+                self._fmt_css(meta, {**blanc, "taille": 10, "police": police_texte}),
+            )
 
     def sommaire(self, cont, el: Tag) -> None:
         titre = el.find(["h1", "h2", "h3"])
@@ -788,7 +1275,7 @@ class _Rendu:
             if enfant.name == "img":
                 self.image(cont, enfant)
             elif enfant.name == "figcaption":
-                self._paragraphe(cont, enfant.contents, style="Legende")
+                self._paragraphe(cont, enfant.contents, style="Legende", el=enfant)
             else:
                 self.bloc(cont, enfant)
 
@@ -821,13 +1308,19 @@ class _Rendu:
         with Image.open(io.BytesIO(donnees)) as image:
             largeur_px, hauteur_px = image.width, image.height
             dpi = float((image.info.get("dpi") or (96, 96))[0]) or 96.0
+        ratio = hauteur_px / largeur_px
+        # La largeur CSS (``width: 40%``, ``width: 60mm``…) prime sur l'attribut.
+        css_largeur = _longueur_mm(self._declaration(el, "width"), self.largeur_utile_mm)
         declaree = _taille_declaree(el)
-        if declaree is not None:
+        if css_largeur is not None and css_largeur > 0:
+            largeur_mm = css_largeur
+            if declaree is not None and declaree[0] > 0:
+                ratio = declaree[1] / declaree[0]
+        elif declaree is not None:
             largeur_mm = declaree[0] / 96 * 25.4
             ratio = declaree[1] / declaree[0]
         else:
             largeur_mm = largeur_px / dpi * 25.4
-            ratio = hauteur_px / largeur_px
         hauteur_mm = largeur_mm * ratio
         facteur = min(
             1.0,
@@ -837,6 +1330,15 @@ class _Rendu:
         return largeur_mm * facteur, hauteur_mm * facteur
 
     def _image_dans(self, p, el: Tag) -> bool:
+        """Place une image selon son CSS : en ligne, flottante ou positionnée.
+
+        - ``float: left|right`` → ancre ``wrapSquare`` (habillage carré) sur la
+          marge correspondante : le texte enveloppe l'image ;
+        - ``position: absolute|fixed`` → ancre devant le texte, ou derrière si
+          ``z-index`` est négatif, placée par ``left``/``right``/``top``/
+          ``bottom`` depuis le coin de la page ;
+        - sinon → image en ligne dans le paragraphe (alignement du paragraphe).
+        """
         donnees = self._source_image(str(el.get("src", "")))
         if donnees is None:
             run = p.add_run(f"Image non intégrée : {el.get('alt') or el.get('src', '')}")
@@ -845,10 +1347,35 @@ class _Rendu:
             return False
         try:
             largeur_mm, hauteur_mm = self._mesure_mm(el, donnees)
+        except Exception:  # noqa: BLE001 - format non supporté (SVG...)
+            run = p.add_run(f"Image non intégrée (format non supporté) : {el.get('alt', '')}")
+            run.italic = True
+            run.font.color.rgb = _rgb(MUTED)
+            return False
+        libelle = str(el.get("alt") or "").strip()
+        position = self._declaration(el, "position").lower()
+        flottant = self._declaration(el, "float").lower()
+        if position in ("absolute", "fixed"):
+            if self._ancre_placee(el, p, donnees, largeur_mm, hauteur_mm, libelle):
+                return True
+        elif flottant in ("left", "right"):
+            if _ancre_image(
+                p,
+                donnees,
+                largeur_mm,
+                hauteur_mm,
+                behind=False,
+                wrap="square",
+                position_h="margin",
+                position_v="paragraph",
+                align_h="left" if flottant == "left" else "right",
+                dist_mm=3.0,
+            ):
+                return True
+        try:
             forme = p.add_run().add_picture(
                 io.BytesIO(donnees), width=Mm(largeur_mm), height=Mm(hauteur_mm)
             )
-            libelle = str(el.get("alt") or "").strip()
             if libelle:
                 # Le texte alternatif du HTML devient la **description de l'image
                 # Word** : c'est ce qu'annonce un lecteur d'écran sur un DOCX.
@@ -860,9 +1387,87 @@ class _Rendu:
             run.font.color.rgb = _rgb(MUTED)
             return False
 
+    def _ancre_placee(
+        self,
+        el: Tag,
+        p,
+        donnees: bytes,
+        largeur_mm: float,
+        hauteur_mm: float,
+        libelle: str,
+    ) -> bool:
+        """``position: absolute`` : ancre devant/derrière le texte, sur la page."""
+        z_index = self._declaration(el, "z-index")
+        derriere = bool(re.fullmatch(r"-\d+", z_index or ""))
+        gauche = _longueur_mm(self._declaration(el, "left"), self.largeur_page_mm)
+        droite = _longueur_mm(self._declaration(el, "right"), self.largeur_page_mm)
+        haut = _longueur_mm(self._declaration(el, "top"), self.hauteur_page_mm)
+        bas = _longueur_mm(self._declaration(el, "bottom"), self.hauteur_page_mm)
+        x = gauche if gauche is not None else (
+            self.largeur_page_mm - largeur_mm - droite if droite is not None else 0.0
+        )
+        y = haut if haut is not None else (
+            self.hauteur_page_mm - hauteur_mm - bas if bas is not None else 0.0
+        )
+        if not _ancre_image(
+            p,
+            donnees,
+            largeur_mm,
+            hauteur_mm,
+            x_mm=max(0.0, x),
+            y_mm=max(0.0, y),
+            behind=derriere,
+            wrap="none",
+            position_h="page",
+            position_v="page",
+        ):
+            return False
+        if libelle:
+            for forme in p._p.iter(qn("wp:docPr")):
+                forme.set("descr", libelle)
+        return True
+
+    def _alignement_image(self, el: Tag):
+        """Alignement du paragraphe d'une image : CSS hérité, sinon centré.
+
+        ``text-align`` du parent (ou d'un ancêtre) s'applique ; sinon
+        ``display:block`` avec marges automatiques centre (ou pousse à droite
+        avec ``margin-left:auto`` / ``margin-right:0``).
+        """
+        valeur = ""
+        parent = el.parent if isinstance(el.parent, Tag) else None
+        if parent is not None and self.resolveur is not None:
+            st = self._st(parent)
+            if st and self.resolveur.explicite(st, "text-align"):
+                valeur = str(st.get("text-align") or "").lower()
+        if not valeur:
+            gauche = self._declaration(el, "margin-left")
+            droite = self._declaration(el, "margin-right")
+            raccourci = self._declaration(el, "margin")
+            if raccourci:
+                jetons = raccourci.split()
+                if len(jetons) == 2:
+                    gauche = gauche or jetons[1]
+                    droite = droite or jetons[1]
+                elif len(jetons) >= 3:
+                    droite = droite or jetons[1]
+                    if len(jetons) > 3:
+                        gauche = gauche or jetons[3]
+                    else:
+                        gauche = gauche or jetons[1]
+            auto_gauche = "auto" in (gauche or "")
+            auto_droite = "auto" in (droite or "")
+            if auto_gauche and auto_droite:
+                valeur = "center"
+            elif auto_gauche:
+                valeur = "right"
+            elif auto_droite:
+                valeur = "left"
+        return _ALIGN_DOCX.get(valeur, WD_ALIGN_PARAGRAPH.CENTER)
+
     def image(self, cont, el: Tag) -> None:
         p = cont.add_paragraph()
-        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        p.alignment = self._alignement_image(el)
         self._image_dans(p, el)
 
 
@@ -876,6 +1481,8 @@ def rendre_docx(
     auteur: str = "",
     orientation: str = "portrait",
     base_dir: str | Path | None = None,
+    css_supplementaire: str = "",
+    marges_mm: dict[str, float] | None = None,
 ) -> Path:
     """Génère le fichier DOCX et retourne son chemin."""
     t = get_theme(theme)
@@ -885,25 +1492,61 @@ def rendre_docx(
         if not p.text:
             p._p.getparent().remove(p._p)
 
+    marges = marges_mm or {"top": 24.0, "bottom": 20.0, "left": 18.0, "right": 18.0}
     _configurer_styles(doc, t)
-    _configurer_page(doc, titre, paysage, bool(document.couverture))
+    _configurer_page(doc, titre, paysage, bool(document.couverture), t, marges)
+    largeur_page = 297.0 if paysage else 210.0
+    hauteur_page = 210.0 if paysage else 297.0
+    largeur_utile = largeur_page - marges.get("left", 18.0) - marges.get("right", 18.0)
+    hauteur_utile = hauteur_page - marges.get("top", 24.0) - marges.get("bottom", 20.0)
+
+    css_total = f"{document.css_agent or ''}\n{css_supplementaire or ''}"
+    soupe_couverture = (
+        BeautifulSoup(document.couverture, "html.parser") if document.couverture else None
+    )
+    section_couverture = soupe_couverture.find("section") if soupe_couverture is not None else None
+    soupe_corps = BeautifulSoup(document.corps or "", "html.parser")
+    resolveur = ResolveurCSS(css_total, t)
+    resolveur.enregistrer(soupe_corps)
+    if section_couverture is not None:
+        resolveur.enregistrer(section_couverture)
+
     rendu = _Rendu(
         doc,
         t,
         Path(base_dir or "."),
-        largeur_utile_mm=261 if paysage else 174,
+        largeur_utile_mm=largeur_utile,
         hauteur_couverture_mm=140 if paysage else 225,
-        # Zone de texte : A4 moins les marges de page du thème.
-        hauteur_utile_mm=184 if paysage else 257,
+        # Zone de texte : page A4 moins les marges (celles du thème ou de @page).
+        hauteur_utile_mm=hauteur_utile,
+        resolveur=resolveur,
+        largeur_page_mm=largeur_page,
+        hauteur_page_mm=hauteur_page,
     )
 
-    if document.couverture:
-        section = BeautifulSoup(document.couverture, "html.parser").find("section")
-        if section is not None:
-            rendu.couverture(doc, section)
-            doc.add_paragraph().add_run().add_break(WD_BREAK.PAGE)
+    # Fond de page : couleur (thème ou CSS ``body``) et image éventuelle.
+    body_style = resolveur.style_body()
+    fond_page = None
+    if resolveur.explicite(body_style, "background-color") and body_style.get("background-color"):
+        fond_page = f"#{str(body_style['background-color']).lstrip('#')}"
+    elif t.fond:
+        fond_page = t.fond
+    if fond_page:
+        set_page_background(doc, fond_page.lstrip("#"))
+    image_page = body_style.get("background-image") if body_style else ""
+    if image_page:
+        donnees_page = rendu._source_image(str(image_page))
+        if donnees_page is not None:
+            p_fond = doc.add_paragraph()
+            p_fond.paragraph_format.space_before = Pt(0)
+            p_fond.paragraph_format.space_after = Pt(0)
+            _ancre_image(p_fond, donnees_page, largeur_page, hauteur_page)
 
-    rendu.blocs(doc, BeautifulSoup(document.corps, "html.parser").contents)
+    if section_couverture is not None:
+        rendu.couverture(doc, section_couverture)
+        doc.add_paragraph().add_run().add_break(WD_BREAK.PAGE)
+
+    rendu.blocs(doc, soupe_corps.contents)
     if not doc.paragraphs or doc.element.body[-2].tag == qn("w:tbl"):
         doc.add_paragraph()
     if rendu.a_sommaire:

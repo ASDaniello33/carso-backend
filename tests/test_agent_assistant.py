@@ -52,7 +52,7 @@ def test_deep_tools_apercu_seulement() -> None:
     assert "preview_import_beneficiaires" in noms
     assert "inspect_beneficiaires_xlsx" in noms
     assert "generer_document" in noms
-    assert "generer_document_html" in noms
+    assert "generer_document_professionnel" in noms
     # Surface de recherche externe identique à celle de tous les agents
     # (12/10) : recherche fédérée, lecture de pages, recherche média.
     assert {

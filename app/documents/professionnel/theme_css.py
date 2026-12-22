@@ -35,8 +35,7 @@ hr { border: none; border-top: 1px solid var(--border); margin: 6mm 0; }
 
 /* ===== Titres ===== */
 h1, h2, h3, h4 { line-height: 1.25; font-weight: 700; break-after: avoid; page-break-after: avoid; }
-h1 { font-size: 21pt; color: var(--primary); margin: 10mm 0 5mm; padding-bottom: 2.5mm;
-     border-bottom: 2.5px solid var(--accent); }
+h1 { font-size: 21pt; color: var(--primary); margin: 10mm 0 5mm; }
 body > h1:first-child, .page-break + h1 { margin-top: 0; }
 h2 { font-size: 14pt; color: var(--primary); margin: 7mm 0 2.5mm; }
 h3, h4 { font-size: 11.5pt; color: var(--accent); margin: 5mm 0 2mm; }
@@ -48,33 +47,22 @@ li { margin-bottom: 1.2mm; }
 li::marker { color: var(--accent); font-weight: 700; }
 
 /* ===== Couverture (rendue sur une page séparée, sans en-tête ni numéro) ===== */
+/* Aucune couleur, image ni ornement par défaut : l'agent choisit tout le
+   design de sa couverture (`.cover { background: … }`, `data-bg-image-html`). */
 .cover { position: relative; height: var(--cover-h); overflow: hidden;
-         padding: calc(var(--cover-h) * 0.24) 22mm 20mm; background: var(--primary); color: #fff; }
-.cover::after {
-  content: "";
-  position: absolute;
-  right: -45mm;
-  top: -45mm;
-  width: 150mm;
-  height: 150mm;
-  border-radius: 50%;
-  background: var(--accent);
-  opacity: .35;
-}
-.cover-label { position: relative; z-index: 1; text-transform: uppercase; letter-spacing: .15em;
-               font-size: 9pt; font-weight: 600; opacity: .8; margin-bottom: 6mm; }
+         padding: calc(var(--cover-h) * 0.24) 22mm 20mm;
+         background-size: cover; background-repeat: no-repeat; background-position: center; }
+.cover-label { position: relative; z-index: 1; font-size: 9pt; font-weight: 600;
+               margin-bottom: 6mm; }
 .cover .cover-title, .cover h1 {
   position: relative;
   z-index: 1;
   font-size: 34pt;
   line-height: 1.1;
-  color: #fff;
-  border: none;
-  padding: 0;
   margin: 0 0 6mm;
   max-width: 150mm;
 }
-.cover-subtitle { position: relative; z-index: 1; font-size: 14pt; opacity: .85; max-width: 140mm; }
+.cover-subtitle { position: relative; z-index: 1; font-size: 14pt; max-width: 140mm; }
 .cover-meta {
   position: absolute;
   z-index: 1;
@@ -82,10 +70,8 @@ li::marker { color: var(--accent); font-weight: 700; }
   right: 22mm;
   bottom: 22mm;
   padding-top: 4mm;
-  border-top: 1px solid rgba(255, 255, 255, .35);
   font-size: 10pt;
 }
-.cover strong, .cover b { color: #fff; }
 
 /* ===== Sommaire (numéros de page calculés automatiquement) ===== */
 .toc h2 { margin-top: 0; }

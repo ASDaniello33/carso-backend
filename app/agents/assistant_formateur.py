@@ -61,7 +61,7 @@ DEFINITION = AgentDefinition(
     # Aucun outil de génération de documents n'est sous approbation d'appel
     # (INC-123) : une génération dépose un livrable en ``proposed``, jamais
     # officiel — la décision humaine reste la validation du document. Retirés
-    # ici : ``generer_document``, ``generer_document_html``.
+    # ici : ``generer_document``, ``generer_document_professionnel``.
     # ``import_beneficiaires`` reste sous HITL : c'est une écriture de données
     # métier (des bénéficiaires réels), pas un livrable.
     approval_required=("import_beneficiaires", "supprimer_document"),
@@ -73,6 +73,8 @@ DEFINITION = AgentDefinition(
         "docx-officiels",
         "pdf-officiels",
         "generation-document",
+        # Direction artistique des livrables (documents, affiches, présentations).
+        "design-anthropic",
         "scripts-python",
     ),
     hitl_scenarios=(

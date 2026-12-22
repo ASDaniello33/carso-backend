@@ -119,16 +119,18 @@ def _medias_docx(octets: bytes) -> list[str]:
 
 
 def _payload_document(organisation: Organisation, image: Any, **images: Any) -> dict[str, Any]:
+    """Voie libre : ``generer_document_professionnel`` (``html`` a été retiré)."""
     return {
+        "action": "generer",
         "format": "docx",
         "nom_fichier": "compte_rendu",
         "type_document": "rapport",
         "ancre": "organisation",
         "entity_id": str(organisation.id),
         "titre": "Compte rendu",
-        "html": (
-            "<div class='h1'>Compte rendu</div>"
-            "<p class='p'>La salle est décrite ci-dessous.</p>"
+        "contenu_html": (
+            "<h1>Compte rendu</h1>"
+            "<p>La salle est décrite ci-dessous.</p>"
             "<figure data-image='plan'></figure>"
         ),
         "images": images.get("images", []),
@@ -151,66 +153,9 @@ def _payload_professionnel(image: Any, **images: Any) -> dict[str, Any]:
 
 # --- Génération libre (generer_document) ------------------------------------
 
-
-def test_generer_document_insere_une_image_par_document_id(
-    service: DocumentService, organisation: Organisation, image: Any, outils: dict[str, Any]
-) -> None:
-    sortie = outils["generer_document"].invoke(
-        _payload_document(
-            organisation, image, images=[{"id": "plan", "document_id": str(image.id)}]
-        )
-    )
-
-    assert sortie["ok"] is True, sortie
-    assert sortie["images"] == 1
-    document = service.obtenir(UUID(sortie["document_id"]))
-    assert _medias_docx(service.storage.read(document.storage_path)) == [
-        "word/media/image1.png"
-    ]
-
-
-def test_generer_document_insere_une_image_par_chemin(
-    service: DocumentService, organisation: Organisation, image: Any, outils: dict[str, Any]
-) -> None:
-    sortie = outils["generer_document"].invoke(
-        _payload_document(
-            organisation, image, images=[{"id": "plan", "chemin": image.storage_path}]
-        )
-    )
-
-    assert sortie["ok"] is True, sortie
-    document = service.obtenir(UUID(sortie["document_id"]))
-    assert _medias_docx(service.storage.read(document.storage_path))
-
-
-def test_generer_document_spec_insere_une_image_par_document_id(
-    service: DocumentService, image: Any, outils: dict[str, Any]
-) -> None:
-    """Voie structurée (héritage) : ``Image(document_id=…)`` était déjà résolue."""
-    sortie = outils["generer_document"].invoke(
-        {
-            "format": "docx",
-            "nom_fichier": "note_structuree",
-            "type_document": "rapport",
-            "valider": False,
-            "document_spec": {
-                "metadata": {"titre": "Note structurée", "type_document": "rapport"},
-                "blocs": [
-                    {"type": "paragraphe", "texte": "Schéma de la salle."},
-                    {
-                        "type": "image",
-                        "document_id": str(image.id),
-                        "largeur_mm": 40,
-                        "legende": "Plan de salle",
-                    },
-                ],
-            },
-        }
-    )
-
-    assert sortie["ok"] is True, sortie
-    document = service.obtenir(UUID(sortie["document_id"]))
-    assert _medias_docx(service.storage.read(document.storage_path))
+# La voie ``html`` de ``generer_document`` a été retirée : le document libre a un
+# seul outil (``generer_document_professionnel``), couvert ci-dessous avec les
+# deux formes de référence (``document_id`` et ``chemin``).
 
 
 # --- Génération professionnelle ---------------------------------------------
@@ -250,7 +195,7 @@ def test_generer_document_professionnel_insere_une_image_par_chemin(
 def test_ancre_sans_declaration_refusee(
     organisation: Organisation, outils: dict[str, Any]
 ) -> None:
-    sortie = outils["generer_document"].invoke(
+    sortie = outils["generer_document_professionnel"].invoke(
         _payload_document(organisation, None, images=[])
     )
 
@@ -259,7 +204,7 @@ def test_ancre_sans_declaration_refusee(
 
 
 def test_image_introuvable_refusee(organisation: Organisation, outils: dict[str, Any]) -> None:
-    sortie = outils["generer_document"].invoke(
+    sortie = outils["generer_document_professionnel"].invoke(
         _payload_document(
             organisation,
             None,
@@ -271,16 +216,29 @@ def test_image_introuvable_refusee(organisation: Organisation, outils: dict[str,
     assert "introuvable" in sortie["error"]["message"]
 
 
-def test_classeur_refuse_les_images_de_contenu(image: Any, outils: dict[str, Any]) -> None:
-    """Pas d'image de contenu en XLSX : refus explicite, jamais un oubli muet."""
+def test_classeur_accepte_les_images_de_contenu(
+    service: DocumentService, image: Any, outils: dict[str, Any]
+) -> None:
+    """Une image de contenu entre dans un classeur (feuille « Illustrations »)."""
+    from openpyxl import load_workbook
+
     payload = _payload_professionnel(
         image, images=[{"id": "plan", "document_id": str(image.id)}]
     )
     payload["format"] = "xlsx"
+    payload["contenu_html"] = (
+        "<h1>Compte rendu</h1>"
+        "<table class='data'><thead><tr><th>Poste</th></tr></thead>"
+        "<tbody><tr><td>Formation</td></tr></tbody></table>"
+        "<figure data-image='plan'></figure>"
+    )
     sortie = outils["generer_document_professionnel"].invoke(payload)
 
-    assert sortie["ok"] is False
-    assert "n'insère pas d'image" in sortie["error"]["message"]
+    assert sortie["ok"] is True, sortie
+    document = service.obtenir(UUID(sortie["documents"]["principal"]))
+    wb = load_workbook(io.BytesIO(service.storage.read(document.storage_path)))
+    assert "Illustrations" in wb.sheetnames
+    assert len(wb["Illustrations"]._images) == 1
 
 
 def test_entree_a_deux_sources_refusee() -> None:
@@ -291,7 +249,7 @@ def test_entree_a_deux_sources_refusee() -> None:
 
 
 def test_chemin_absolu_refuse(organisation: Organisation, outils: dict[str, Any]) -> None:
-    sortie = outils["generer_document"].invoke(
+    sortie = outils["generer_document_professionnel"].invoke(
         _payload_document(
             organisation, None, images=[{"id": "plan", "chemin": "C:/Windows/logo.png"}]
         )

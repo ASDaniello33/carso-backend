@@ -1,11 +1,14 @@
-"""Génération de livrables depuis du **HTML** (tool ``generer_document_html``).
+"""Conversion **HTML** en DOCX ou PDF (brique de la voie libre).
 
-Pourquoi ce chemin—le HTML est un type **standard** que le modèle produit
-avec aisance et qui offre des styles très variés (couleurs, encadrés, images,
-tableaux stylés) sans les contraintes de structure du ``DocumentSpec``. La
-chaîne ``DocumentSpec``/``profiles`` reste disponible et inchangée pour les
-livrables à structure imposée—ce module est le chemin **prioritaire** pour
-un document personnalisé, pas un remplacement de la chaîne structurée.
+Le HTML est un type **standard** que le modèle produit avec aisance et qui
+offre des styles très variés (couleurs, encadrés, images, tableaux stylés)
+sans les contraintes de structure du ``DocumentSpec``. Deux appelants :
+``generer_document_professionnel`` (design libre) et la voie ``html`` de
+``generer_document``. La chaîne ``DocumentSpec``/``profiles`` reste
+inchangée pour les livrables à structure imposée.
+
+Ce module n'est plus exposé comme tool : ``generer_document_html`` a été
+supprimé (INC-194), sa capacité est reprise par le professionnel.
 
 Deux sorties (vocabulaire fermé ``FORMATS_SORTIE_HTML``) :
 

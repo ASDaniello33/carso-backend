@@ -84,7 +84,12 @@ _FAMILLES_PDF = (
 
 
 def analyser_reference(chemin: Path, *, niveau: str = "resume") -> dict[str, Any]:
-    """Analyse un document de référence (DOCX, PDF ou XLSX).
+    """Analyse un document de référence (DOCX, PDF, XLSX) ou une image modèle.
+
+    Une image (capture d'une page, affiche, cover) n'a pas de texte
+    structuré : on en extrait la **palette**, l'orientation et un CSS de
+    thème suggéré (``design_image``), à réutiliser avec
+    ``generer_document_professionnel(modele_image_id=...)``.
 
     Args:
         chemin: fichier de référence (validé en amont par la couche storage).
@@ -103,9 +108,29 @@ def analyser_reference(chemin: Path, *, niveau: str = "resume") -> dict[str, Any
         return _reference_pdf(chemin, niveau)
     if extension == ".xlsx":
         return _reference_xlsx(chemin, niveau)
+    if extension in {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}:
+        from .professionnel.modele_image import analyser_design_image
+
+        analyse = analyser_design_image(chemin.read_bytes(), nom=chemin.name)
+        return {
+            "format": extension.lstrip("."),
+            "content_structure": {
+                "type": "image",
+                "dimensions": analyse["dimensions"],
+                "orientation": analyse["orientation"],
+                "bandeau_haut": analyse["bandeau_haut"],
+            },
+            "style_spec": {
+                "palette": analyse["palette"],
+                "couleurs_dominantes": analyse["couleurs_dominantes"],
+                "css_suggere": analyse["css_suggere"],
+            },
+            "design_image": analyse,
+            "avertissements": list(analyse["avertissements"]),
+        }
     raise ValidationError(
         f"Analyse de référence non supportée pour {extension or '?'}",
-        details={"extensions": [".docx", ".pdf", ".xlsx"]},
+        details={"extensions": [".docx", ".pdf", ".xlsx", ".png", ".jpg", ".webp"]},
     )
 
 

@@ -91,6 +91,8 @@ NOMS_TOOLS: tuple[str, ...] = (
     # Livrable : document libre en HTML, ou thème CARSO — toujours ``proposed``.
     "generer_document",
     "generer_document_professionnel",
+    # Correction d'une section du rapport produit, sans le régénérer entier.
+    "modifier_section_document",
     # Image (INC-135) : graphique ou figure fournie en base64, sinon en SVG
     # rasterisé ; affichée et téléchargeable par ``afficher_image``.
     "generer_affiche",

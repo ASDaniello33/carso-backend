@@ -52,7 +52,7 @@ NOMS_TOOLS: tuple[str, ...] = (
     # « Tous les outils de manipulation de documents » (demande 04/10) : la
     # lecture (fiche, structure, plage, tableau XLSX, référence de style),
     # l'écriture (generer_document_professionnel quand aucun modèle ne
-    # s'applique, generer_document_html pour un document LIBRE, generer_document)
+    # s'applique, generer_document_professionnel pour un document LIBRE, generer_document)
     # puis le contrôle (valider_document, render_document, corriger_document).
     # Les capacités ``document_read`` et ``document_propose`` du contrat couvrent
     # exactement ce périmètre. Un modèle de l'organisation se copie d'abord
@@ -76,7 +76,6 @@ NOMS_TOOLS: tuple[str, ...] = (
     "analyze_document_reference",
     "generer_document",
     "generer_document_professionnel",
-    "generer_document_html",
     # Images (INC-135) : une figure réelle en base64, sinon un SVG rasterisé ;
     # affichées et téléchargeables par ``afficher_image``.
     "generer_affiche",

@@ -144,7 +144,6 @@ TOOLS_GENERATION: frozenset[str] = frozenset(
     {
         "generer_document",
         "generer_document_professionnel",
-        "generer_document_html",
         "copier_modele_document",
         "remplacer_element_model",
         "remplir_modele",

@@ -143,13 +143,27 @@ def _ouvrir(octets: bytes) -> Presentation:
     return Presentation(io.BytesIO(octets))
 
 
+def _pages_pdf(octets: bytes) -> int:
+    """Nombre de pages d'un PDF (aperçu du deck)."""
+    from pypdf import PdfReader
+
+    return len(PdfReader(io.BytesIO(octets)).pages)
+
+
 def test_pptx_produit_une_presentation_lisible() -> None:
     rendu = rendre_professionnel(DECK, "Offre de formation DATA 2026", format="pptx")
 
     assert rendu.format == "pptx"
     assert rendu.octets[:2] == b"PK"  # signature ZIP d'un OOXML
     assert rendu.pages == 3  # une « page » = une diapositive
-    assert rendu.jumeau_pdf is None
+    # Aperçu : un PDF, une page par diapositive (render_document ne lit que
+    # des PDF). Demandé ici par ``pdf_apercu`` plutôt que par un ``skipif`` :
+    # sans navigateur, le moteur l'annonce dans les avertissements (ci-dessous).
+    if rendu.jumeau_pdf is not None:
+        assert rendu.jumeau_pdf.startswith(b"%PDF")
+        assert _pages_pdf(rendu.jumeau_pdf) == 3
+    else:
+        assert any("Aperçu PDF du deck" in phrase for phrase in rendu.avertissements)
     presentation = _ouvrir(rendu.octets)
     assert presentation.slide_width == Emu(12_192_000)  # 16:9 canonique
     assert presentation.slide_height == Emu(6_858_000)
@@ -360,6 +374,32 @@ def test_pptx_tableau_seul_colle_sous_le_titre() -> None:
     assert tableaux[0].top / 914400 == pytest.approx(2.12, abs=0.05)
 
 
+def test_pptx_tableau_etroit_reste_centre_au_lieu_de_s_etirer() -> None:
+    """Constat WPS : un tableau à 3 colonnes prenait toute la largeur et laissait
+    un grand vide à droite. Sa largeur suit son nombre de colonnes."""
+    lignes = "".join(
+        f"<tr><td>Lot {i}</td><td class='num'>{i * 10}</td></tr>" for i in range(1, 4)
+    )
+    deck = (
+        '<section class="slide"><h1>Les quatre lots</h1>'
+        '<table class="data"><thead><tr><th>Lot</th><th>Montant</th></tr></thead>'
+        f"<tbody>{lignes}</tbody></table></section>"
+    )
+    presentation = _ouvrir(rendre_professionnel(deck, "Deck", format="pptx").octets)
+    tableau = next(
+        forme
+        for slide in presentation.slides
+        for forme in slide.shapes
+        if getattr(forme, "has_table", False)
+    )
+    largeur = tableau.width / 914400
+    assert largeur == pytest.approx(2 * 2.6, abs=0.05)
+    # Centré dans la largeur utile (marge 0,75 po de chaque côté).
+    gauche = tableau.left / 914400
+    assert gauche > 0.75
+    assert abs((gauche - 0.75) - (11.833 - largeur) / 2) < 0.05
+
+
 def test_pptx_tableau_sous_un_texte_reste_colle_a_ce_texte() -> None:
     """Avec du texte, le tableau suit sa hauteur réelle au lieu d'un blanc fixe."""
     lignes = "".join(
@@ -464,7 +504,13 @@ def test_tool_pptx_depose_en_proposed_avec_ancre(
     assert sortie["nom"].endswith(".pptx")
     assert sortie["documents"]["format"] == "pptx"
     assert sortie["diapositives"] == 3
-    assert "limite_apercu" in sortie  # render_document ne lit que les PDF
+    # Le deck vient avec son PDF d'aperçu : c'est lui que render_document lit.
+    if "pdf" in sortie["documents"]:
+        assert "limite_apercu" not in sortie
+        jumeau = service.obtenir(UUID(sortie["documents"]["pdf"]))
+        assert jumeau.nom.endswith(".pdf")
+    else:
+        assert "limite_apercu" in sortie
     document = service.obtenir(UUID(sortie["document_id"]))
     assert document.organisation_id == organisation.id
     assert document.mime_type.endswith("presentationml.presentation")

@@ -27,7 +27,7 @@ description: >
 | **Modifier le modèle d'une organisation** (styles, numérotation, en-têtes, pieds, logo, couverture) | lire les éléments du modèle → copier son fichier dans l'objet métier → modifier la copie (bloc « modèle d'une organisation ») |
 | Pas de modèle pour l'organisation | `generer_document_professionnel` (thème CARSO) |
 | Livrable CARSO soigné, sans modèle imposé | `generer_document_professionnel` |
-| Composants HTML libres (design hors thème) | `generer_document_html` |
+| Composants HTML libres (design hors thème) | `generer_document_professionnel` avec CSS libre |
 
 ## Modèle d'une organisation : copier puis modifier
 

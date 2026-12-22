@@ -4,9 +4,10 @@ Le module fournit la même capacité que le script autonome ``html_to_docx``
 (fourni par le client, dépendances ``beautifulsoup4`` + ``python-docx`` +
 ``Pillow``)—une page HTML avec ses styles devient un document Word fidèle
 (couleurs, polices, titres, images locales/distantes/data-URI, listes,
-tableaux, liens, encadrés). C'est le moteur du tool
-``generer_document_html``—l'agent maîtrise le HTML, un type **standard**,
-et produit des livrables personnalisables sans composer un ``DocumentSpec``
+tableaux, liens, encadrés). C'est le moteur DOCX du tool
+``generer_document_professionnel`` (design libre) et de la voie ``html`` de
+``generer_document``—l'agent maîtrise le HTML, un type **standard**, et
+produit des livrables personnalisables sans composer un ``DocumentSpec``
 strict—la chaîne ``DocumentSpec``/``profiles`` reste disponible et
 inchangée pour les livrables à structure imposée.
 

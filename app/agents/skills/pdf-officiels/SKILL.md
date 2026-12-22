@@ -9,7 +9,7 @@ description: >
 
 ## Réaliste
 - Lecture : `get_document_structure` (nb_pages, métadonnées) + `read_document_range` (pages 1-indexées).
-- Génération : `generer_document` format=pdf → PDF **neuf** (fpdf2).
+- Génération (ligne Imprimante PDF) : `generer_document` format=pdf → PDF **neuf** (fpdf2).
 - PDF scanné sans couche texte → erreur explicite (pas d'OCR silencieux).
 - PDF chiffré → refusé.
 

@@ -39,7 +39,6 @@ def test_les_regles_de_generation_restent_presentes() -> None:
         "copier_modele_document",
         "remplir_modele",
         "generer_document_professionnel",
-        "generer_document_html",
         "document_spec",
         "proposer_telechargement_document",
         "graphiques",

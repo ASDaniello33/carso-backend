@@ -107,6 +107,8 @@ NOMS_TOOLS: tuple[str, ...] = (
     # Livrable : la génération à thème CARSO seulement — la voie HTML libre
     # (`generer_document`) appartient aux agents producteurs, pas au consultant.
     "generer_document_professionnel",
+    # Correction d'une section de ce livrable, sans le réécrire entier.
+    "modifier_section_document",
     # Image (INC-135) : l'image réelle en base64 quand le modèle en émet, sinon
     # un SVG rasterisé — même dépôt en proposition, même affichage en chat.
     "generer_affiche",

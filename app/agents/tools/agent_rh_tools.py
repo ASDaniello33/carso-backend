@@ -136,7 +136,6 @@ NOMS_TOOLS: tuple[str, ...] = (
     "generer_document",
     "generer_document_professionnel",
     "modifier_section_document",
-    "generer_document_html",
     # Image (INC-135) : organigramme ou figure fournie en base64, sinon en SVG
     # rasterisé ; affichée et téléchargeable par ``afficher_image``.
     "generer_affiche",

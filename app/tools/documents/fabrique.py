@@ -111,12 +111,6 @@ from app.tools.documents.redaction import (
     _generer as _generer,
 )
 from app.tools.documents.redaction import (
-    _generer_html as _generer_html,
-)
-from app.tools.documents.redaction import (
-    _generer_libre as _generer_libre,
-)
-from app.tools.documents.redaction import (
     _generer_professionnel as _generer_professionnel,
 )
 from app.tools.documents.redaction import (
@@ -145,7 +139,6 @@ from app.tools.documents.schemas import (
     CopierModeleDocumentInput,
     CorrigerDocumentInput,
     GenererAfficheInput,
-    GenererDocumentHtmlInput,
     GenererDocumentInput,
     GenererDocumentProfessionnelInput,
     ImporterTableauInput,
@@ -205,20 +198,12 @@ def build_document_tools(
         TypedTool(
             name="generer_document",
             description=(
-                "Génère un livrable DOCX ou PDF LIBRE, déposé comme PROPOSITION "
-                "(validation humaine). VOIE PRINCIPALE : ``html``, corps en HTML "
-                "sémantique habillé par la feuille CARSO — div.h1 à h6, p.p, "
-                "ul.liste, table.tableau, div.encadre/citation/legende, "
-                "div.saut-page ; en ligne span.bold/italic/souligne/reference. "
-                "``css`` reprend une classe (couleur, police, taille en em). "
-                "Figures : ``graphiques``/``illustrations`` + "
-                "<figure data-graphique=\"id\"> ; le serveur dessine, ne jamais "
-                "coller une image de graphique. Images : <img src=\"https://…\"> "
-                "(téléchargée, vérifiée, réduite), ou une image du stockage par "
-                "<figure data-image=\"id\"></figure> + paramètre ``images`` "
-                "(document_id ou chemin logique) — jamais de base64 à la main. "
-                "Aucun « — » : « - » ou une virgule. Héritage accepté : "
-                "``document_spec`` et ``titre``/``paragraphes``/``tableau``. "
+                "Génère un livrable DOCX, PDF ou XLSX, déposé comme PROPOSITION "
+                "(validation humaine). STRUCTURE IMPOSÉE ou document simple : "
+                "``document_spec`` (metadata, mise_en_page, sources, blocs) quand "
+                "le plan et les provenances sont imposés ; sinon "
+                "``titre``/``paragraphes``/``tableau``. Les documents LIBRES en "
+                "HTML/CSS passent par generer_document_professionnel. "
                 "Lire ``format``, ``modele``, ``pages`` et ``avertissements`` "
                 "avant de présenter. Ancre réelle = classement sous l'objet ; "
                 "sinon non classé, ne jamais inventer d'UUID. Après succès : "
@@ -246,74 +231,86 @@ def build_document_tools(
         TypedTool(
             name="generer_document_professionnel",
             description=(
-                "Génère un livrable DOCX, PDF, PPTX ou XLSX SANS modèle : écris le "
-                "corps en HTML avec les classes du thème (cover, toc, lead, "
-                "table.kpi, table.data, callout, table.layout, badge, page-break, "
-                "signature), le moteur injecte le design (couverture, en-tête, "
-                "pied, sommaire aux numéros CALCULÉS). Déposé comme PROPOSITION. "
-                "RÉSERVÉ aux documents qu'aucun modèle ne couvre : si un modèle "
-                "existe pour l'objet visé, l'appel est REFUSÉ — "
-                "copier_modele_document puis remplacer_element_model ou "
-                "remplir_modele. "
+                "Génère un livrable DOCX, PDF, PPTX ou XLSX SANS modèle avec un "
+                "DESIGN LIBRE : le thème CARSO (cover, toc, lead, table.kpi, "
+                "table.data, callout, table.layout, badge, page-break, signature, "
+                "en-tête, pied, sommaire aux numéros CALCULÉS) est une base que tu "
+                "redessines avec ton propre CSS — <style> dans contenu_html, "
+                "attributs style= et paramètre css_supplementaire (prioritaire) : "
+                "alignements, tailles pt, H1/H2, couleurs, polices (Poppins, "
+                "Times New Roman…), marges/paddings, bordures, fonds, "
+                "background-image, @page. Variables :root (--primary, --accent, "
+                "--soft, --callout, --fond, --texte, --police-titres, "
+                "--police-texte) changent l'ambiance de TOUS les formats. "
+                "Deux documents ne doivent pas se ressembler : varie palette, "
+                "typographie, couverture, mise en page (table.layout, colonnes), "
+                "encadrés, images de fond. "
+                "MODÈLE EN IMAGE : modele_image_id='<document_id d'une image>' "
+                "copie la palette et le design de l'image modèle (analyser avec "
+                "analyze_document_reference) ; ton CSS reste prioritaire. "
+                "Déposé comme PROPOSITION. RÉSERVÉ aux documents qu'aucun modèle "
+                "documentaire n'existe (sinon REFUS : copier_modele_document). "
                 "PPTX : <section class='cover'> puis une <section class='slide'> "
-                "par diapositive (h1, p.lead, listes, table.kpi, table.data, "
-                "figure, div.callout, aside.notes) ; un débordement est refusé "
-                "plutôt que rogné. "
+                "par diapositive (h1, p.lead, listes, cartes KPI "
+                "div.kpi-ligne > div.kpi avec .valeur/.libelle, table.kpi, "
+                "table.data, figure, boîtes titrées div.boite (h2 + p), "
+                "div.callout, aside.notes) : les blocs s'empilent dans l'ordre ; "
+                "chaque section accepte style='background-color:…; color:…; "
+                "background-image:url(…); font-family:…' et les attributs "
+                "data-transition='fade|push|wipe|cover|split|zoom|dissolve|cut' "
+                "data-transition-speed='slow|med|fast' "
+                "data-animation='fade|wipe|rise|zoom|appear' "
+                "data-animation-trigger='auto|click' data-animation-duration='500' "
+                "data-animation-delay='0' data-animation-stagger='150' (ms) ; "
+                "un débordement est refusé plutôt que rogné. "
                 "XLSX : chaque table.data devient une feuille stylée (en-tête "
-                "figé, filtre). Toute valeur CALCULÉE (total, écart, taux) porte "
-                "data-formule (=SUM(...), =B4-B3) : l'agent écrit la formule, "
-                "Excel calcule. Formats data-format='entier|decimal|pourcentage "
-                "(fraction)|devise:MGA|date', data-align, data-gras, data-fond, "
-                "data-couleur, data-taille, data-bordure, colspan/rowspan ; "
-                "ligne class='total' ou 'alerte'. Exige au moins un tableau. "
+                "figé, filtre). Toute valeur CALCULÉE porte data-formule "
+                "(=SUM(...)) : Excel calcule. Mise en forme : data-format, "
+                "data-align, data-gras, data-fond (rôle ou #hex), data-couleur "
+                "(rôle ou #hex), data-taille, data-police, data-italique, "
+                "data-souligne, data-bordure, colspan/rowspan, style= et règles "
+                "<style> des cellules ; ligne class='total' ou 'alerte'. Les "
+                "images (<figure data-image='id'>, URL, data-image-html) vont "
+                "dans une feuille « Illustrations » ou à la cellule visée "
+                "(data-feuille, data-cellule). Exige au moins un tableau. "
                 "GRAPHIQUES : ancre <figure data-graphique='id'></figure> + "
                 "paramètre ``graphiques`` (objet Excel natif en XLSX). SCHÉMAS : "
-                "<svg> inline nettoyé. IMAGES : ancre "
-                "<figure data-image='id'></figure> + paramètre ``images`` "
-                "(document_id d'un document image, ou chemin logique) : le "
-                "serveur embarque et réduit, l'agent n'écrit PAS de base64. "
-                "Pas de <style> ni de CSS en ligne (supprimé et signalé). "
-                "Autres voies : generer_document_html (libre), "
-                "generer_document(document_spec) (structure stricte). Lire "
-                "``pages`` et ``avertissements`` avant de présenter. Même règle "
-                "d'ancre que generer_document. Après succès : render_document "
-                "puis proposer_telechargement_document."
+                "<svg> inline nettoyé. IMAGES : <img src='https://…'> téléchargée "
+                "et embarquée ; ancre <figure data-image='id'></figure> (ou "
+                "<img src='image:id'> / background-image: url(image:id)) + "
+                "paramètre ``images`` (document_id ou chemin logique du stockage) ; "
+                "HTML EN IMAGE : <figure data-image-html data-width='800'>…"
+                "</figure> rendu en PNG ; DÉCOR DE FOND : <div "
+                "data-bg-image-html data-width='1200' data-height='1600'>…HTML+CSS…"
+                "</div> (alias bg-image-html) dans une section cover/slide, rendu "
+                "en PNG et posé en background-image ; ILLUSTRATIONS : ancre "
+                "<figure data-illustration='id'></figure> + paramètre "
+                "``illustrations`` ; fichiers disque refusés. "
+                "Ce tool est l'UNIQUE voie de document libre (HTML+CSS) ; pour une "
+                "structure imposée : generer_document(document_spec). "
+                "Lire ``pages``, ``design_modele`` et ``avertissements`` avant de "
+                "présenter. Même règle d'ancre que generer_document. Après succès : "
+                "render_document puis proposer_telechargement_document."
             ),
             handler=partial(_generer_professionnel_ou_brouillon, ctx),
             input_schema=GenererDocumentProfessionnelInput,
             tags=("documents", "generation", "professionnel"),
         ),
         TypedTool(
-            name="generer_document_html",
-            description=(
-                "Génère un document LIBRE : tu écris tout le HTML+CSS (couleurs, "
-                "polices, images data-URI ou http(s), tableaux, liens), converti "
-                "puis déposé comme PROPOSITION. Formats 'docx' (conversion fidèle) "
-                "ou 'pdf' (rendu CARSO, pas une copie du DOCX). À réserver à un "
-                "design imposé : pour un livrable ordinaire, "
-                "generer_document_professionnel ; pour une structure stricte, "
-                "generer_document(document_spec). Images distantes : requests "
-                "requis. colspan/rowspan gérés (fusions DOCX réelles, PDF "
-                "aplati). Données réelles uniquement, '(à compléter)' sinon. Même "
-                "règle d'ancre. Après succès : proposer_telechargement_document "
-                "(et render_document pour un PDF)."
-            ),
-            handler=partial(_generer_html, ctx),
-            input_schema=GenererDocumentHtmlInput,
-            tags=("documents", "generation", "html"),
-        ),
-        TypedTool(
             name="analyze_document_reference",
             description=(
-                "Analyse un document de référence et renvoie deux choses "
-                "distinctes : son ``content_structure`` (plan : sections et "
-                "niveaux) et son ``style_spec`` (format, marges, typographie, "
-                "couleurs, tableaux, en-tête/pied). "
-                "À appeler AVANT de générer lorsqu'un document modèle définit la "
-                "structure ou l'identité visuelle attendue : réutiliser le style "
-                "n'est pas recopier le contenu de la référence (le texte de "
-                "l'en-tête d'un client n'est jamais repris). "
-                "Lecture seule."
+                "Analyse un document de référence (DOCX, PDF, XLSX) OU une image "
+                "modèle (PNG, JPEG, WebP) et renvoie deux choses distinctes : sa "
+                "structure (``content_structure`` : plan, sections, niveaux ; pour "
+                "une image : dimensions, orientation, bandeau) et son identité "
+                "visuelle (``style_spec`` : format, marges, typographie, couleurs, "
+                "tableaux, en-tête/pied ; pour une image : palette, "
+                "``css_suggere`` et ``design_image``). À appeler AVANT de générer "
+                "lorsqu'un document ou une image modèle définit le style attendu : "
+                "réutiliser le style n'est pas recopier le contenu (le texte de "
+                "l'en-tête d'un client n'est jamais repris). Pour une image, "
+                "passer ensuite son document_id dans modele_image_id de "
+                "generer_document_professionnel. Lecture seule."
             ),
             handler=partial(_reference, ctx),
             input_schema=ReferenceDocumentInput,
@@ -342,9 +339,8 @@ def build_document_tools(
             description=(
                 "Rend les pages d'un document PDF en images, pour VOIR le rendu "
                 "réel au lieu de le supposer. "
-                "À appeler après une génération, puis "
-                "``afficher_apercu_document`` pour montrer les pages à "
-                "l'utilisateur dans le fil. "
+                "À appeler après une génération : les pages rendues sont "
+                "consultables dans l'interface du document. "
                 "Limite connue : seuls les PDF sont rendus (aucune conversion "
                 "bureautique sur ce serveur) — pour un livrable, générer "
                 "``format='pdf'`` (ou réutiliser la version PDF produite avec "
@@ -695,7 +691,7 @@ def build_document_tools(
                 "chargée. IMAGE RÉELLE : ancrer `<img data-image=\"id\">` (ou "
                 "`<figure data-image=\"id\"></figure>`) dans le html et déclarer "
                 "la même entrée dans `images` avec son `document_id` (renvoyé "
-                "par lire_image / lister_documents) ou son chemin logique — le "
+                "par lire_image) ou son chemin logique — le "
                 "serveur résout l'image, la réduit si besoin et l'embarque ; ne "
                 "jamais recopier de base64 (lire_image le transmet comme "
                 "image, pas comme texte) ni de chemin absolu, et aucune URL "

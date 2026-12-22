@@ -23,7 +23,7 @@ Ce que CARSO change par rapport au module d'origine :
   (navigateur absent, document vide) au lieu de retourner un dictionnaire
   ``succes: false`` que l'agent pourrait ignorer ;
 - l'aperçu PNG du module n'est pas repris—CARSO affiche le rendu réel par
-  ``render_document`` + ``afficher_apercu_document``, ce qui évite d'exposer un
+  ``render_document``, ce qui évite d'exposer un
   chemin de fichier à l'agent.
 
 **Exports paresseux (INC-123).** Le rendu PDF importe ``playwright`` au niveau

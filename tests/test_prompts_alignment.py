@@ -42,7 +42,6 @@ from app.agents.prompt import (
 OUTILS_GENERATION = (
     "generer_document",
     "generer_document_professionnel",
-    "generer_document_html",
     "remplir_document_modele",
     "generer_document_modele",
     "clone_document_structure",
@@ -155,13 +154,11 @@ def test_les_agents_producteurs_recoivent_le_bloc_de_generation() -> None:
         # Le bloc doit être présent, sauf si le prompt de l'agent le documente
         # déjà lui-même (``blocs_inline``) : mêmes règles, une seule fois.
         if "generation" in definition.blocs_inline:
-            assert BLOC_GENERATION_DOCUMENTS.strip() not in build_system_prompt(
-                definition
-            ), agent_id
+            assert BLOC_GENERATION_DOCUMENTS.strip() not in build_system_prompt(definition), (
+                agent_id
+            )
         else:
-            assert BLOC_GENERATION_DOCUMENTS.strip() in build_system_prompt(
-                definition
-            ), agent_id
+            assert BLOC_GENERATION_DOCUMENTS.strip() in build_system_prompt(definition), agent_id
 
 
 def test_le_bloc_du_modele_va_aux_agents_qui_editent_une_copie() -> None:
@@ -170,13 +167,9 @@ def test_le_bloc_du_modele_va_aux_agents_qui_editent_une_copie() -> None:
         definition = PAR_AGENT[agent_id]
         assert TOOLS_MODELE_ORGANISATION.intersection(definition.tools), agent_id
         if "modele" in definition.blocs_inline:
-            assert BLOC_MODELE_ORGANISATION.strip() not in build_system_prompt(
-                definition
-            ), agent_id
+            assert BLOC_MODELE_ORGANISATION.strip() not in build_system_prompt(definition), agent_id
         else:
-            assert BLOC_MODELE_ORGANISATION.strip() in build_system_prompt(
-                definition
-            ), agent_id
+            assert BLOC_MODELE_ORGANISATION.strip() in build_system_prompt(definition), agent_id
     autre = PAR_AGENT["agent_rh"]
     assert not TOOLS_MODELE_ORGANISATION.intersection(autre.tools)
     assert BLOC_MODELE_ORGANISATION.strip() not in build_system_prompt(autre)
@@ -214,6 +207,63 @@ def test_le_bloc_du_modele_dit_qu_il_n_y_a_pas_de_placeholders() -> None:
 def test_le_bloc_de_generation_rappelle_le_contrat_d_outils() -> None:
     """Un mode d'emploi ne doit jamais autoriser un outil absent du contrat."""
     assert "Tu n'utilises que les outils de ton contrat" in BLOC_GENERATION_DOCUMENTS
+
+
+def test_le_bloc_de_generation_demande_le_skill_de_design_avant_un_livrable() -> None:
+    """Le design se choisit avant d'écrire le HTML, pas après."""
+    bloc = BLOC_GENERATION_DOCUMENTS
+    assert "`design-anthropic`" in bloc
+    assert "avant de composer" in bloc
+
+
+def test_le_bloc_de_generation_interdit_la_regeneration_pour_une_erreur() -> None:
+    """Une erreur se corrige par section : régénérer coûte temps et jetons."""
+    bloc = BLOC_GENERATION_DOCUMENTS
+    assert "Corriger, pas régénérer" in bloc
+    for nom in ("modifier_section_document", "corriger_document", "generer_document_professionnel"):
+        assert _nomme(nom, bloc), nom
+
+
+def test_tout_agent_qui_lit_la_regle_de_correction_peut_corriger() -> None:
+    """La règle « corriger, pas régénérer » ne doit pas promettre un geste absent.
+
+    Le bloc de génération nomme `modifier_section_document` ou `corriger_document` :
+    un agent qui le reçoit sans aucun des deux ne pourrait pas l'appliquer (cas de
+    l'agent généraliste et de l'agent statistique avant INC-195).
+    """
+    outils_correction = {"modifier_section_document", "corriger_document"}
+    for agent_id, definition in PAR_AGENT.items():
+        prompt = build_system_prompt(definition)
+        if "Corriger, pas régénérer" not in prompt:
+            continue
+        assert outils_correction & set(definition.tools), (
+            f"{agent_id} reçoit la règle de correction sans outil de correction"
+        )
+
+
+def test_les_agents_producteurs_peuvent_corriger_une_section() -> None:
+    """Généraliste et statistique produisent un livrable : ils le corrigent aussi."""
+    for agent_id in (
+        "agent_generateur_offre",
+        "agent_assistant_formateur",
+        "agent_generaliste_readonly",
+        "agent_statistique",
+        "agent_rh",
+    ):
+        definition = PAR_AGENT[agent_id]
+        assert "generer_document_professionnel" in definition.tools, agent_id
+        assert "modifier_section_document" in definition.tools, agent_id
+
+
+def test_les_prompts_ne_nomment_aucun_outil_supprime() -> None:
+    """``afficher_apercu_document`` et ``lister_documents`` n'existent plus."""
+    supprimes = ("afficher_apercu_document", "lister_documents")
+    for agent_id, definition in PAR_AGENT.items():
+        prompt = build_system_prompt(definition)
+        for nom in supprimes:
+            assert not _nomme(nom, prompt), f"{agent_id} nomme l'outil supprimé {nom}"
+    for nom in supprimes:
+        assert not _nomme(nom, BLOC_GENERATION_DOCUMENTS), nom
 
 
 def test_les_agents_script_recoivent_la_regle_donnees() -> None:
@@ -254,9 +304,7 @@ def test_les_agents_script_recoivent_la_regle_donnees() -> None:
     for agent_id, definition in PAR_AGENT.items():
         if "run_python_script" in definition.tools:
             continue
-        assert "Analyser un tableur de données" not in build_system_prompt(definition), (
-            agent_id
-        )
+        assert "Analyser un tableur de données" not in build_system_prompt(definition), agent_id
 
 
 def test_le_bloc_espace_de_travail_decrit_le_mode_ancre() -> None:

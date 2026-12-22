@@ -444,23 +444,54 @@ def _erreur_validation_arguments(schema: type[BaseModel]):
     """
 
     def _rendre(erreur: Any) -> str:
+        message = (
+            f"Arguments invalides pour {schema.__name__} : la forme attendue est "
+            "un objet, pas une liste. Relis la description de l'outil pour les "
+            "noms de champs."
+        )
+        details: dict[str, Any] = {"forme_attendue": _resume_schema(schema)}
+        if isinstance(erreur, PydanticValidationError):
+            lisible = _erreurs_lisibles(erreur)
+            if lisible:
+                details["erreurs"] = lisible
+                # Le message doit dire la VRAIE cause. Constaté en run réel :
+                # un champ trop long (``illustrations.4.items.0.texte``) a reçu
+                # « la forme attendue est un objet, pas une liste » — le modèle
+                # a réessayé trois fois à l'aveugle avant de trouver. La phrase
+                # sur la liste ne vaut que si le payload n'est pas un objet.
+                brut = erreur.errors()
+                racine_non_objet = any(
+                    not detail.get("loc")
+                    and (
+                        detail.get("type")
+                        in {"model_attributes_type", "dict_type", "model_type"}
+                        or isinstance(detail.get("input"), (list, tuple))
+                    )
+                    for detail in brut
+                )
+                if not racine_non_objet:
+                    lignes: list[str] = []
+                    for item in lisible[:3]:
+                        ligne = f"{item['champ']} : {item['probleme']}"
+                        if item.get("valeurs_attendues"):
+                            ligne += f" (valeurs acceptées : {item['valeurs_attendues']})"
+                        lignes.append(ligne)
+                    message = (
+                        f"Arguments invalides pour {schema.__name__} : "
+                        + " ; ".join(lignes)
+                    )
+                    if len(brut) > 3:
+                        message += f" (+{len(brut) - 3} autre(s) problème(s))"
+                    message += ". Corrige ces valeurs d'après la description de l'outil."
         charge = {
             "ok": False,
             "error": {
                 "code": "business_validation_error",
-                "message": (
-                    f"Arguments invalides pour {schema.__name__} : la forme "
-                    "attendue est un objet, pas une liste. Relis la description "
-                    "de l'outil pour les noms de champs."
-                ),
+                "message": message,
                 "action": "corriger_argument",
-                "details": {"forme_attendue": _resume_schema(schema)},
+                "details": details,
             },
         }
-        if isinstance(erreur, PydanticValidationError):
-            lisible = _erreurs_lisibles(erreur)
-            if lisible:
-                charge["error"]["details"]["erreurs"] = lisible
         return json.dumps(charge, ensure_ascii=False, default=str)
 
     return _rendre

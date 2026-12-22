@@ -174,7 +174,7 @@ class ImageDocumentInput(BaseModel):
 
 
 class GenererDocumentInput(BaseModel):
-    """Entrée typée : format, nom, ancre optionnelle, contenu minimal générique.
+    """Entrée typée : format, nom, ancre optionnelle, contenu minimal ou spec.
 
     Le contenu est volontairement **générique** (listes de lignes) : c'est de
     la mise en forme, pas une règle métier. Les cas d'usage spécialisés (offre
@@ -194,63 +194,6 @@ class GenererDocumentInput(BaseModel):
             "Nom logique du document. Son extension fixe le format quand "
             "``format`` est omis."
         )
-    )
-    html: str | None = Field(
-        default=None,
-        max_length=400_000,
-        description=(
-            "VOIE PRINCIPALE : corps du document en HTML sémantique, habillé par "
-            "la feuille CARSO et rendu en DOCX ou PDF. Blocs : <div class=\"h1\"> "
-            "à h6, <p class=\"p\">, <ul class=\"liste\">, <table class=\"tableau\">, "
-            "<div class=\"encadre\">, <blockquote class=\"citation\">, "
-            "<div class=\"saut-page\">. En ligne : bold, italic, souligne, "
-            "reference. Aucun « — » : « - » ou une virgule. Images : "
-            "<img src=\"https://…\"> (téléchargée, vérifiée, embarquée), ou une "
-            "image **du stockage CARSO** par <figure data-image=\"id\"></figure> + "
-            "le paramètre `images` (document_id ou chemin logique) — jamais de "
-            "base64 écrit à la main. Graphiques : <figure data-graphique=\"id\"> "
-            "rempli par `graphiques`."
-        ),
-    )
-    css: str | None = Field(
-        default=None,
-        max_length=40_000,
-        description=(
-            "CSS de l'agent, appliqué APRÈS la feuille CARSO : reprendre une "
-            "classe (.h2 { color: #7a1f1f }) ou en créer une. Les tailles en pt "
-            "sont alignées sur l'échelle du document (8, 9, 11, 13, 16, 20, 26) ; "
-            "préférer em pour rester relatif au corps choisi."
-        ),
-    )
-    auteur: str | None = Field(
-        default=None, max_length=160, description="Auteur inscrit dans les métadonnées."
-    )
-    graphiques: list[GraphiqueInput] | None = Field(
-        default=None,
-        description=(
-            "Graphiques dessinés par le serveur, ancrés dans le HTML par "
-            "<figure data-graphique=\"id\"></figure> (même contrat que "
-            "generer_document_professionnel). Ne jamais fabriquer une image de "
-            "graphique."
-        ),
-    )
-    illustrations: list[IllustrationInput] | None = Field(
-        default=None,
-        description=(
-            "Illustrations dessinées par le serveur, ancrées par "
-            "<figure data-illustration=\"id\"></figure>."
-        ),
-    )
-    images: list[ImageDocumentInput] | None = Field(
-        default=None,
-        max_length=20,
-        description=(
-            "Images **du stockage CARSO**, ancrées dans le HTML par "
-            "<figure data-image='id'></figure>. Chaque entrée désigne l'image "
-            "par `document_id` (document image déposé) ou `chemin` logique : le "
-            "serveur l'embarque et l'agent n'écrit jamais de base64. Une ancre "
-            "sans entrée, ou une image introuvable, fait échouer l'appel."
-        ),
     )
     type_document: str = Field(description="Vocabulaire TypeDocument (valide par le service).")
     ancre: TypeAncre | None = Field(
@@ -298,7 +241,8 @@ class GenererDocumentInput(BaseModel):
             "HÉRITAGE : document structuré (metadata, mise_en_page, sources, "
             "blocs) pour une structure imposée — offre technique/financière, "
             "provenance des données. Le schéma des blocs est décrit plus bas. "
-            "Pour un document libre, utiliser `html`."
+            "Pour un document libre en HTML/CSS, utiliser "
+            "generer_document_professionnel (contenu_html)."
         ),
     )
     style: TypeStyle | None = Field(
@@ -474,111 +418,6 @@ class IllustrationInput(BaseModel):
     )
 
 
-class GenererDocumentHtmlInput(BaseModel):
-    """Entrée du tool ``generer_document_html`` : HTML + habillage cible.
-
-    Le HTML est un type **standard** que le modèle produit avec aisance, et
-    le CSS permet des styles très variés (couleurs, encadrés, images, tableaux
-    stylés) sans composer le ``DocumentSpec`` strict. C'est le chemin
-    **prioritaire** d'un document personnalisé ; la chaîne structurée reste
-    disponible pour les livrables à structure imposée (offres, fiches...).
-
-    Limites honnêtes, transmises au tool : pas de moteur bureautique sur le
-    serveur — le PDF est rendu par le moteur CARSO depuis une structure
-    extraite du HTML (contenu identique, mise en page réaliste, pas une copie
-    pixel du DOCX). Les fusions ``colspan``/``rowspan`` sont gérées : DOCX en
-    fusions réelles, PDF en grille aplatie (contenu identique).
-    """
-
-    format: Literal["docx", "pdf"] | None = Field(
-        default=None,
-        description=(
-            "Format cible : 'docx' (fidèle au HTML+CSS) ou 'pdf'. Omis, il est "
-            "déduit de l'extension de ``nom_fichier`` (.pdf -> PDF), sinon DOCX."
-        ),
-    )
-    html: str = Field(
-        min_length=1,
-        max_length=300_000,
-        description=(
-            "Page HTML complète (ou fragment) avec ses <style> et, si besoin, "
-            "des images data-URI ou http(s). Utiliser des styles inline ou une "
-            "balise <style> : le rendu respecte couleurs, polices, alignements, "
-            "bordures et fonds. Le <svg> est CONSERVÉ : il devient un PNG dans le "
-            "DOCX et un bloc image dans le PDF (il n'est plus supprimé). Pour des "
-            "figures dessinées par le serveur, préférer 'graphiques' / "
-            "'illustrations' avec une ancre <figure data-graphique|data-illustration>. "
-            "Contenu des données : uniquement des informations réelles issues de "
-            "lectures (search_*, lire_document) ou de l'utilisateur — une donnée "
-            "absente s'écrit '(à compléter)', jamais une invention."
-        ),
-    )
-    nom_fichier: str = Field(
-        description="Nom logique du document (extension ajoutée selon le format)."
-    )
-    type_document: str = Field(
-        description=(
-            "Type de dépôt (vocabulaire FERMÉ, valeurs exactes) : 'offre', "
-            "'appel_proposition', 'cv', 'fiche_technique', 'fiche_presence', "
-            "'liste_beneficiaires', 'checklist', 'rapport', 'justificatif', "
-            "'budget', 'template', 'autre', 'non_classe'. "
-            "ATTENTION : les noms de profils ('offre_financiere', "
-            "'offre_technique') ne sont PAS des types — pour une offre "
-            "financière ou technique, utiliser 'offre'. "
-            "Les alias usuels sont convertis automatiquement (le retour porte "
-            "alors 'type_document_convertis')."
-        )
-    )
-    ancre: TypeAncre | None = Field(
-        default=None,
-        description=(
-            "Rattachement optionnel : 'organisation' | 'appel' | "
-            "'offre' | 'mission' | 'equipe' | 'session'. "
-            "Omettre si aucun objet métier n'est identifié — ne pas inventer."
-        ),
-    )
-    entity_id: UUID | None = Field(
-        default=None,
-        description=(
-            "UUID de l'objet métier d'ancrage, uniquement si l'ancre est réelle. "
-            "Ne jamais inventer d'identifiant."
-        ),
-    )
-    propose_par: str | None = Field(
-        default=None,
-        description=(
-            "Identifiant de l'agent proposant. Omis, l'agent authentifié du "
-            "contexte est inscrit : ne jamais recopier ni inventer un identifiant."
-        ),
-    )
-    css: str | None = Field(
-        default=None,
-        description="CSS additionnel appliqué après le <style> du HTML (facultatif).",
-    )
-    graphiques: list[GraphiqueInput] | None = Field(
-        default=None,
-        max_length=12,
-        description=(
-            "Graphiques de DONNÉES (barres, courbes, camembert, anneau) : chaque "
-            "entrée porte un 'id' et remplace l'ancre <figure "
-            "data-graphique='ce-meme-id'> du HTML. Le graphique est dessiné par "
-            "le serveur et intégré au DOCX comme au PDF. À utiliser dès qu'un jeu "
-            "de chiffres réels gagne à être comparé visuellement. Pour une "
-            "illustration sans chiffres, utiliser 'illustrations' ; pour un "
-            "schéma libre, un <svg> dans 'html'."
-        ),
-    )
-    illustrations: list[IllustrationInput] | None = Field(
-        default=None,
-        max_length=12,
-        description=(
-            "Illustrations de composition (icônes, étapes, cycle, pyramide, "
-            "frise, comparaison) : chaque entrée porte un 'id' et remplace "
-            "l'ancre <figure data-illustration='ce-meme-id'> du HTML. Géométrie "
-            "et couleurs fixées par le serveur — l'agent ne fournit que des "
-            "libellés courts."
-        ),
-    )
 #: Borne d'une section en rédaction progressive : chaque appel de l'agent doit
 #: rester une **petite** génération — un fournisseur qui reçoit une génération
 #: géante d'un seul tenant cesse d'émettre et le run meurt sans exécuter l'outil
@@ -595,91 +434,117 @@ _BORNE_CORPS_CARACTERES = 30_000
 class GenererDocumentProfessionnelInput(BaseModel):
     """Entrée du tool ``generer_document_professionnel`` : corps HTML + habillage.
 
-    Le moteur **injecte un thème professionnel** (polices, couleurs, marges,
-    en-tête, pied « 2 / 5 », couverture pleine page, sommaire aux numéros de page
-    calculés). L'agent n'écrit donc que le **corps** du document, avec les classes
-    du thème (``cover``, ``toc``, ``lead``, ``table.kpi``, ``table.data``,
-    ``callout``, ``table.layout``, ``badge``, ``page-break``, ``signature``) :
-    ni ``<style>``, ni CSS en ligne — le thème s'en charge.
+    Le moteur **fournit un thème professionnel par défaut** (palette, polices,
+    marges, en-tête, pied « 2 / 5 », couverture pleine page, sommaire aux numéros
+    de page calculés) et un vocabulaire de classes (``cover``, ``toc``, ``lead``,
+    ``table.kpi``, ``table.data``, ``callout``, ``table.layout``, ``badge``,
+    ``page-break``, ``signature``). **Ce thème est une base, pas une prison** :
+    l'agent est libre d'écrire son propre CSS dans une balise ``<style>`` ou en
+    style inline (alignements, tailles en pt, niveaux H1/H2, couleurs, polices,
+    marges/paddings, fonds et images de fond, bordures…) et de redéfinir
+    n'importe quelle classe du thème (``.cover``, ``table.data``, ``h1``…).
 
-    C'est le chemin **prioritaire** pour un livrable DOCX ou PDF.
-    ``generer_document_html`` reste disponible pour un document **libre** (styles
-    entièrement écrits par l'agent), et ``generer_document(document_spec)`` pour
-    une structure imposée.
+    Pour changer l'ambiance **de tous les formats** d'un coup, écrire des
+    variables dans ``:root`` : ``--primary``, ``--accent``, ``--soft``,
+    ``--callout``, ``--fond``, ``--texte``, ``--police-titres``,
+    ``--police-texte``. Le PDF rend tout le CSS (Chromium) ; DOCX, PPTX et
+    XLSX traduisent en objets natifs les variables, les styles de blocs
+    (paragraphes, titres, cellules, tableaux, couverture) et, en PPTX, le style
+    de chaque ``<section class="slide">`` (fond, couleur, image, police).
+    ``@page { margin: … }`` règle les marges du document (PDF et DOCX).
 
-    Le rendu est réellement exécuté par un navigateur Chromium côté serveur (Edge,
-    Chrome ou le Chromium de Playwright) : le PDF est fidèle au HTML, la sortie
-    n'est jamais une approximation. Limites assumées : sans navigateur, le DOCX
-    reste produit mais sans PDF jumeau (l'aperçu des pages est alors indisponible)
-    et le PDF échoue explicitement ; ``css_supplementaire`` n'a aucun effet sur un
-    DOCX (rendu natif Word).
+    ``css_supplementaire`` est une seconde feuille, prioritaire sur le
+    ``<style>`` du document (même cascade en PDF, mêmes réglages pour les
+    formats natifs).
+
+    Le PDF est rendu par Chromium côté serveur : fidèle au CSS. Sans navigateur,
+    le DOCX reste produit sans PDF jumeau et le PDF échoue explicitement.
     """
 
     contenu_html: str | None = Field(
         default=None,
         max_length=300_000,
         description=(
-            "Contenu du **<body>** uniquement, en HTML sémantique avec les classes "
-            "du thème : <section class='cover'> (couverture), <nav class='toc'><h2>"
-            "Sommaire</h2></nav> (laisser VIDE : rempli et numéroté automatiquement), "
-            "<p class='lead'>, <table class='kpi'>, <table class='data'> avec <thead> "
-            "et classe 'num' sur les colonnes de chiffres, <div class='callout'> "
-            "(+ success | warning | danger), <table class='layout'>, <div "
-            "class='page-break'>, <span class='badge'>, <figure>, <div "
-            "class='signature'>. "
-            "GRAPHIQUE DE DONNÉES : pour un graphique à partir de chiffres, écris une "
-            "ancre <figure data-graphique='id'></figure> (VIDE) à l'endroit voulu et "
-            "déclare le même 'id' dans le paramètre graphiques — le moteur dessine "
-            "barres, courbes, camembert ou anneau. "
-            "SCHÉMA / ILLUSTRATION : tu peux écrire toi-même un <svg> inline "
-            "(organigramme, flèches, cycle, frise, diagramme, schéma technique) ; il "
-            "est nettoyé (ni <script>, ni <foreignObject>, ni référence distante) puis "
-            "intégré au document — vectoriel en PDF, converti en image en DOCX."
-            "Donne-lui un viewBox et une <title> (elle devient le texte alternatif), "
-            "et une couleur explicite (fill/stroke) : le thème ne colore pas le SVG. "
-            "IMAGE DU STOCKAGE (photo, logo, plan scanné) : écris une ancre "
-            "<figure data-image='id'></figure> (VIDE) à l'endroit voulu et "
-            "déclare la même entrée dans le paramètre `images` avec son "
-            "`document_id` (document image déposé) ou son `chemin` logique : le "
-            "serveur l'embarque, tu n'écris jamais de base64. "
-            "Ne PAS écrire de <style> ni de CSS en ligne (le thème est injecté ; "
-            "un <style> est supprimé et signalé en avertissement). "
-            "Données : uniquement des informations réelles issues de lectures "
-            "(search_*, lire_document) ou de l'utilisateur — une donnée absente "
-            "s'écrit '(à compléter)', jamais une invention. "
-            "DECK PPTX (format='pptx') : même paramètre, mais le corps est une "
-            "suite de diapositives — une <section class='cover'> (title de "
-            "couverture, .cover-label, .cover-subtitle, .cover-meta) puis une "
-            "<section class='slide'> par diapositive (h1 = titre, p.lead = "
-            "message clé, ul/ol, table.kpi, table.data, figure, div.callout, "
-            "aside.notes = notes présentateur). Une idée par diapositive, "
-            "6 puces maximum : le moteur REFUSE ce qui déborderait plutôt que "
-            "de rogner le texte. "
-            "CLASSEUR XLSX (format='xlsx') : chaque table.data (thead + lignes, "
-            "classe 'num' sur les colonnes de chiffres) devient une feuille "
-            "stylée (en-tête figé, colonnes dimensionnées, lignes alternées, "
-            "filtre, en-tête répété à l'impression) nommée d'après le titre qui "
-            "la précède ; les table.kpi alimentent une feuille « Chiffres clés ». "
-            "MISE EN FORME DE CELLULE (attributs explicites, rien n'est deviné) : "
-            "data-formule='=SUM(B3:B9)' (formule recalculée à l'ouverture du "
-            "classeur, JAMAIS calculée par le serveur : écris aussi la valeur en "
-            "texte pour que l'aperçu PDF soit juste) ; data-format='entier' | "
-            "'decimal' | 'pourcentage' (valeur en fraction, 0.125 = 12,5 %) | "
-            "'devise' | 'devise:MGA' | 'date' (AAAA-MM-JJ ou JJ/MM/AAAA) ; "
-            "data-align='gauche|centre|droite' ; data-gras='1' ; "
-            "data-fond='primaire|doux|ok|alerte' ; data-renvoi='1' ; "
-            "data-couleur='primaire|accent|ok|alerte|texte|gris|blanc' "
-            "(couleur de TEXTE : un rôle nommé, jamais un code couleur) ; "
-            "data-taille='12' (points, 8 à 20) ; "
-            "data-bordure='aucune|fine|moyenne|epaisse' avec "
-            "data-bordure-couleur='primaire|accent|ok|alerte|texte|gris|blanc|doux' "
-            "(bordure sur les quatre côtés de la cellule) ; "
-            "data-largeur='22' ; colspan/rowspan pour fusionner. Classes de "
-            "ligne : <tr class='total'> ou 'sous-total' (gras, fond doux, filet) "
-            "et 'alerte'. Une valeur non convertible reste du texte et remonte "
-            "en avertissement. Un PDF jumeau est déposé pour l'aperçu. SANS "
-            "AUCUN TABLEAU, l'appel échoue : pour un document texte, choisir "
-            "pdf/docx."
+            "Contenu du **<body>** en HTML sémantique, avec le CSS que tu veux. "
+            "MISE EN PAGE : <section class='cover'> (couverture), <nav class='toc' "
+            "data-niveaux='3'><h2>Sommaire</h2></nav> (laisser VIDE : rempli et "
+            "numéroté automatiquement), <h1>/<h2>/<h3>, <p class='lead'>, "
+            "<table class='kpi'>, <div class='kpi-ligne'><div class='kpi'><span "
+            "class='valeur'>4</span><span class='libelle'>Lots</span></div>…</div> "
+            "(cartes de chiffres, natives en DOCX/PPTX), <table class='data'> avec "
+            "<thead> et classe 'num', <div class='callout'> (+ success | warning | "
+            "danger), <div class='boite'><h2>Titre</h2><p>…</p></div> ou "
+            "<div class='bandeau'> (encadrés titrés), <table 'layout'>, "
+            "<div class='page-break'>, <span class='badge'>, <figure> + "
+            "<figcaption>, <div class='signature'>. Ces classes sont une BASE "
+            "redéfinissable, pas une obligation. "
+            "CSS LIBRE : <style>…</style> dans le contenu et/ou attributs style= : "
+            "alignements (left, right, center, justify), tailles (10pt, 12pt, 1.4em), "
+            "couleurs (#hex, rgb()), polices (Poppins, 'Times New Roman'…), "
+            "marges/paddings, bordures, fonds, background-image, sélecteurs de "
+            "classe ou d'élément (ex. '.cover { background: linear-gradient(...); }', "
+            "'h1 { font-family: Poppins; text-transform: uppercase; }'). En PDF tout "
+            "le CSS est rendu par Chromium ; en DOCX les styles de paragraphes, "
+            "titres, runs, tableaux, encadrés, couverture (fond composé sous "
+            "l'image, image ancrée derrière le texte), marges @page et fond de page "
+            "sont traduits en Word natif ; une image accepte float:left|right "
+            "(habillage carré) et position:absolute + top/left/z-index (devant ou "
+            "derrière le texte) ; une liste font-family est lue dans l'ordre "
+            "(première famille générique ou police système retenue) ; en PPTX le "
+            "style de chaque <section class='slide'> (background-color, color, "
+            "background-image, font-family) s'applique à SA diapositive ; en XLSX "
+            "les attributs style= et règles CSS des cellules sont traduits. "
+            "VARIABLES POUR TOUS LES FORMATS : :root { --primary; --accent; --soft; "
+            "--callout; --fond; --texte; --police-titres; --police-texte; }. "
+            "IMAGES : <img src='https://…'> (téléchargée, vérifiée, embarquée) ; "
+            "image du stockage CARSO par <figure data-image='id'></figure> + paramètre "
+            "`images` (document_id ou chemin logique), ou <img src='image:id'> et "
+            "CSS background-image: url(image:id) ; data:image/… accepté ; SVG inline "
+            "nettoyé (vectoriel en PDF, converti en PNG ailleurs) ; HTML EN IMAGE : "
+            "<figure data-image-html data-width='800'>…HTML+CSS…</figure> rendu en PNG "
+            "(flex, grid, dégradés, coins arrondis) et embarqué. DÉCOR DE FOND : "
+            "placer dans une <section class='cover'> ou class='slide' un élément "
+            "<div data-bg-image-html data-width='1200' data-height='1600'>…HTML+CSS…"
+            "</div> (alias bg-image-html) : son HTML est rendu en PNG et posé en "
+            "image de fond de la section (bordures stylisées, motifs, dégradés), "
+            "sans image externe ni script. Chemins disque "
+            "(file:, /…) refusés : passer par le stockage ou une URL. "
+            "GRAPHIQUE DE DONNÉES : ancre <figure data-graphique='id'></figure> (VIDE) "
+            "+ paramètre graphiques — barres, courbes, camembert ou anneau. "
+            "Données : uniquement des informations réelles issues de lectures ou de "
+            "l'utilisateur — une donnée absente s'écrit '(à compléter)', jamais une "
+            "invention. "
+            "DECK PPTX (format='pptx') : une <section class='cover'> (titre, "
+            ".cover-label, .cover-subtitle, .cover-meta) puis une <section "
+            "class='slide' style='background-color:#0f172a; color:#fff'> par "
+            "diapositive (h1 = titre, p.lead = message clé, ul/ol, cartes "
+            "div.kpi-ligne > div.kpi (.valeur + .libelle), table.kpi, table.data, "
+            "figure, div.boite (h2 + p) ou div.callout, aside.notes). Les blocs "
+            "sont empilés dans l'ordre du HTML, chacun à sa hauteur. Chaque "
+            "section accepte data-transition='fade|push|wipe|"
+            "cover|split|zoom|dissolve|cut', data-transition-speed='slow|med|fast', "
+            "data-animation='fade|wipe|rise|zoom|appear', "
+            "data-animation-trigger='auto|click', data-animation-duration='500', "
+            "data-animation-delay='0', data-animation-stagger='150' (ms) ; "
+            ".cover et h1 n'imposent aucun fond ni ornement par défaut. "
+            "Une idée par diapositive, 6 puces maximum : le moteur REFUSE ce qui "
+            "déborderait. "
+            "CLASSEUR XLSX (format='xlsx') : chaque table.data devient une feuille "
+            "stylée nommée d'après le titre qui la précède ; les table.kpi "
+            "alimentent « Chiffres clés » ; les images (<img>, data-image, URL, "
+            "data-image-html) vont dans une feuille « Illustrations » ou à la "
+            "cellule visée (data-feuille='Feuille' data-cellule='F4'). MISE EN FORME "
+            "DE CELLULE : attributs data-* (data-formule='=SUM(B3:B9)' + valeur "
+            "affichée en texte, data-format='entier|decimal|pourcentage|devise| "
+            "devise:MGA|date', data-align='gauche|centre|droite', data-gras='1', "
+            "data-fond='primaire|doux|ok|alerte' OU couleur #hex, data-couleur=rôle "
+            "OU #hex, data-taille='12' (8–20), data-police='Poppins', "
+            "data-italique='1', data-souligne='1', data-bordure, data-largeur, "
+            "colspan/rowspan) et/ou style='…' + règles <style> (color, "
+            "background-color, font-family, font-size, text-align, font-weight, "
+            "font-style, text-decoration). Classes de ligne <tr class='total'> et "
+            "'alerte'. Un PDF jumeau est déposé pour l'aperçu. SANS AUCUN TABLEAU, "
+            "l'appel échoue : pour un document texte, choisir pdf/docx."
         ),
     )
     titre: str | None = Field(
@@ -707,8 +572,9 @@ class GenererDocumentProfessionnelInput(BaseModel):
     theme: Literal["corporate", "moderne", "nature"] = Field(
         default="corporate",
         description=(
-            "Palette du thème : 'corporate' (bleu, défaut), 'moderne' (violet, "
-            "tech/créatif), 'nature' (vert, RSE/santé/agro)."
+            "Palette de base : 'corporate' (bleu, défaut), 'moderne' (violet, "
+            "tech/créatif), 'nature' (vert, RSE/santé/agro). Surchargable par "
+            "les variables CSS :root (--primary, --accent…) dans tous les formats."
         ),
     )
     orientation: Literal["portrait", "paysage"] = Field(
@@ -725,7 +591,28 @@ class GenererDocumentProfessionnelInput(BaseModel):
     css_supplementaire: str | None = Field(
         default=None,
         description=(
-            "Micro-ajustements CSS — **à éviter**. Sans effet sur un DOCX."
+            "Feuille CSS libre, prioritaire sur le <style> du document (même "
+            "cascade). Pour tous les formats : en PDF elle complète le rendu "
+            "Chromium ; en DOCX/PPTX/XLSX ses variables (--primary, --accent, "
+            "--fond, --texte, --police-titres, --police-texte…), ses règles de "
+            "blocs (paragraphes, titres, tableaux, cellules, diapositives) et "
+            "@page { margin } sont traduites en propriétés natives. Utiliser "
+            "<style> dans contenu_html pour le design du document lui-même, "
+            "css_supplementaire pour un réglage global qu'on veut pouvoir "
+            "surcharger facilement."
+        ),
+    )
+    modele_image_id: UUID | None = Field(
+        default=None,
+        description=(
+            "Image modèle (capture d'une page, affiche, couverture) dont copier "
+            "le design : l'image est analysée (palette dominante, contraste, "
+            "orientation, bandeau) et son CSS de thème est appliqué AVANT ton "
+            "propre CSS, qui garde la priorité. Les polices ne se déduisent pas "
+            "d'une image : les fixer avec --police-titres/--police-texte. "
+            "Retourne ``design_modele`` (palette, css_suggere, avertissements). "
+            "L'image doit être un document image du stockage (analyze_document_reference "
+            "donne son analyse avant génération)."
         ),
     )
     nom_fichier: str | None = Field(
@@ -740,11 +627,12 @@ class GenererDocumentProfessionnelInput(BaseModel):
         max_length=20,
         description=(
             "Images **du stockage CARSO** (photo, logo, plan scanné), ancrées "
-            "dans contenu_html par <figure data-image='id'></figure>. Chaque "
-            "entrée désigne l'image par `document_id` (document image déposé) "
-            "ou `chemin` logique : le serveur l'embarque, l'agent n'écrit jamais "
-            "de base64. Formats PDF, DOCX et PPTX ; un classeur (xlsx) n'insère "
-            "pas d'image de contenu et refuse l'appel s'il en reçoit."
+            "dans contenu_html par <figure data-image='id'></figure>, "
+            "<img src='image:id'> ou CSS background-image: url(image:id). Chaque "
+            "entrée désigne l'image par `document_id` (document image déposé) ou "
+            "`chemin` logique : le serveur l'embarque, l'agent n'écrit jamais de "
+            "base64. Formats PDF, DOCX, PPTX et XLSX (feuille « Illustrations » "
+            "ou cellule visée par data-feuille/data-cellule)."
         ),
     )
     graphiques: list[GraphiqueInput] | None = Field(
@@ -761,6 +649,17 @@ class GenererDocumentProfessionnelInput(BaseModel):
             "évolution par mois) : un tableau de chiffres seul ne montre pas la "
             "répartition. Pour un schéma sans chiffres (organigramme, flux, "
             "cycle), écris directement un <svg> dans contenu_html."
+        ),
+    )
+    illustrations: list[IllustrationInput] | None = Field(
+        default=None,
+        max_length=12,
+        description=(
+            "Illustrations dessinées par le serveur (organigramme, flux, cycle, "
+            "schéma sans chiffres) : chaque entrée remplace l'ancre "
+            "<figure data-illustration='id'></figure> de même 'id'. PDF : SVG "
+            "vectoriel ; DOCX/PPTX/XLSX : PNG. Pour un schéma libre, un <svg> "
+            "inline fonctionne aussi."
         ),
     )
     plan: list[str] | None = Field(
@@ -848,6 +747,21 @@ class GenererDocumentProfessionnelInput(BaseModel):
             "la suite."
         ),
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _alias_html_css(cls, data: Any) -> Any:
+        """Tolère les anciens noms ``html``/``css`` de l'outil libre retiré."""
+        if isinstance(data, dict):
+            valeurs = dict(data)
+            if not valeurs.get("contenu_html") and valeurs.get("html"):
+                valeurs["contenu_html"] = valeurs["html"]
+            if not valeurs.get("css_supplementaire") and valeurs.get("css"):
+                valeurs["css_supplementaire"] = valeurs["css"]
+            valeurs.pop("html", None)
+            valeurs.pop("css", None)
+            return valeurs
+        return data
 
     @model_validator(mode="after")
     def _coherence_action(self) -> GenererDocumentProfessionnelInput:
@@ -1122,9 +1036,10 @@ class ModifierSectionDocumentInput(BaseModel):
             "HTML d'UNE section (un seul élément racine : <section>, <table>, "
             "<div>…). Requis pour 'remplacer' et 'ajouter'. Mêmes classes de "
             "thème que la génération (lead, table.data, table.kpi, callout…), "
-            "pas de <style>. Pour un deck : <section class='slide'> (ou "
-            "'cover') par diapositive. Données : uniquement des informations "
-            "réelles — une donnée absente s'écrit '(à compléter)'."
+            "et CSS libre autorisé (<style> ou attributs style= : il s'ajoute au "
+            "design du document, qui reste conservé). Pour un deck : <section "
+            "class='slide'> (ou 'cover') par diapositive. Données : uniquement "
+            "des informations réelles — une donnée absente s'écrit '(à compléter)'."
         ),
     )
     graphiques: list[GraphiqueInput] | None = Field(
@@ -1827,8 +1742,7 @@ class RenderDocumentInput(BaseModel):
     """Aperçu visuel : rend les pages d'un document PDF en images.
 
     À utiliser **après** une génération, pour vérifier le rendu réel plutôt que
-    de le supposer : le résultat alimente ``afficher_apercu_document`` côté
-    interface, l'utilisateur voit les pages dans le fil.
+    de le supposer : les pages rendues s'ouvrent dans l'interface du document.
     """
 
     document_id: UUID = Field(
@@ -1909,8 +1823,8 @@ class GenererAfficheInput(BaseModel):
             "Images **du stockage CARSO** placées dans l'affiche. Écrire une "
             "ancre dans le `html` — `<img data-image='id'>` ou "
             "`<figure data-image='id'></figure>` — et déclarer ici la même "
-            "entrée avec son `document_id` (renvoyé par lire_image ou "
-            "lister_documents) ou son `chemin` logique. Le serveur résout "
+            "entrée avec son `document_id` (renvoyé par lire_image) ou "
+            "son `chemin` logique. Le serveur résout "
             "l'image avec le périmètre du compte, la réduit si elle dépasse "
             "1600 px ou 1 Mio (réduction dite dans `avertissements`) et "
             "l'embarque en data URI : ne jamais recopier de base64, ne jamais "

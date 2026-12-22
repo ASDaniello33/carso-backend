@@ -19,10 +19,10 @@ SKILLS_ATTENDUS: dict[str, str] = {
     "run_python_script": "scripts-python",
     "generer_document": "generation-document",
     "generer_document_professionnel": "generation-document",
-    "generer_document_html": "generation-document",
     "get_document_structure": "pdf-officiels",
     "importer_tableau_xlsx": "xlsx-officiels",
     "remplir_modele": "docx-officiels",
+    "generer_affiche": "design-anthropic",
 }
 
 

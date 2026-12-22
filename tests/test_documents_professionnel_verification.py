@@ -7,9 +7,10 @@ passe pas inaperçue.
 
 - **palettes** : trois thèmes, couleurs hexadécimales, repli ``corporate`` ;
 - **avertissements** : un document propre n'en produit aucun, chaque défaut connu
-  (``<style>``, flex/grid, style en ligne, Markdown, placeholder, absence de
+  (CSS dangereux, flex/grid en DOCX/PPTX, Markdown, placeholder, absence de
   ``<h1>``, formules creuses, tableau trop large sans ``<thead>``, image distante
-  en DOCX) en produit un ;
+  en DOCX) en produit un ; le CSS libre (<style>, style inline) est désormais
+  honoré et n'avertit plus ;
 - **CSS** : la feuille inlinée (``theme_css.py``) reste alignée sur
   ``assets/theme.css`` du module source — garde-fou de dérive, déclaré ignoré
   quand le module source n'est pas présent à côté du backend.
@@ -154,8 +155,10 @@ def test_contenu_vide() -> None:
 def test_balises_style_et_script() -> None:
     avertissements = verifier("<style>p{}</style><script>alert(1)</script><h1>T</h1>")
 
-    assert _contient(avertissements, "<style>")
+    assert not _contient(avertissements, "<style>")
     assert _contient(avertissements, "<script>")
+    dangereux = verifier("<style>@import url(https://x.test/a.css);</style><h1>T</h1>")
+    assert _contient(dangereux, "CSS")
 
 
 @pytest.mark.parametrize(
@@ -163,13 +166,17 @@ def test_balises_style_et_script() -> None:
     ["display:flex", "display: grid", "position:absolute", "float: left"],
 )
 def test_mise_en_page_interdite(css: str) -> None:
-    avertissements = verifier(f'<h1>T</h1><div style="{css}">x</div>')
+    # Signalé pour les formats natifs ; en PDF, Chromium rend flex/grid.
+    avertissements = verifier(f'<h1>T</h1><div style="{css}">x</div>', format="docx")
 
     assert _contient(avertissements, "flex/grid")
+    assert not _contient(verifier(f'<h1>T</h1><div style="{css}">x</div>'), "flex/grid")
 
 
 def test_style_inline_couleur() -> None:
-    assert _contient(verifier('<h1>T</h1><p style="color:red">x</p>'), "Styles inline")
+    # Le CSS inline est honoré (PDF, DOCX, PPTX, XLSX) : plus d'avertissement.
+    assert not _contient(verifier('<h1>T</h1><p style="color:red">x</p>'), "Styles inline")
+    assert not _contient(verifier('<h1>T</h1><p style="color:red">x</p>'), "style")
 
 
 def test_markdown_detecte() -> None:

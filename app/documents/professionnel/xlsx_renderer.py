@@ -46,6 +46,8 @@ recalcul complet à l'ouverture, les formules n'ayant pas de résultat mémoris�
 
 from __future__ import annotations
 
+import base64
+import io
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -55,12 +57,15 @@ from typing import Any
 
 from bs4 import BeautifulSoup, Tag
 from openpyxl import Workbook
+from openpyxl.drawing.image import Image as XLImage
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.properties import PageSetupProperties
 
 from app.core.errors import ValidationError
 
+from .css_agent import normaliser_couleur, normaliser_famille_police
+from .resolveur_css import ResolveurCSS
 from .themes import BORDURE, MUTED, TEXTE, Theme, get_theme
 from .xlsx_graphiques import GraphiqueClasseur
 
@@ -123,6 +128,9 @@ class Cellule:
     taille: float | None = None
     bordure: str | None = None
     bordure_couleur: str | None = None
+    police: str | None = None
+    italique: bool = False
+    souligne: bool = False
 
     @property
     def numerique(self) -> bool:
@@ -339,7 +347,22 @@ def _longueur_affichee(cellule: Cellule, valeur: object) -> int:
     return len(cellule.texte)
 
 
-def _cellule(el: Tag, avertissements: list[str], reference: str) -> Cellule:
+_ALIGNEMENT_CSS = {
+    "left": "gauche",
+    "start": "gauche",
+    "center": "centre",
+    "right": "droite",
+    "end": "droite",
+    "justify": "gauche",
+}
+
+
+def _cellule(
+    el: Tag,
+    avertissements: list[str],
+    reference: str,
+    resolveur: ResolveurCSS | None = None,
+) -> Cellule:
     formule = _formule(_attribut(el, "data-formule"), avertissements, reference)
     largeur_brute = _attribut(el, "data-largeur")
     largeur: float | None = None
@@ -350,19 +373,59 @@ def _cellule(el: Tag, avertissements: list[str], reference: str) -> Cellule:
             avertissements.append(
                 f"{reference} : data-largeur={largeur_brute!r} n'est pas un nombre — ignoré."
             )
-    couleur = _role(el, "data-couleur", _COULEURS_TEXTE, avertissements, reference)
+    couleur = _role_couleur(el, "data-couleur", _COULEURS_TEXTE, avertissements, reference)
     taille = _taille(_attribut(el, "data-taille"), avertissements, reference)
     bordure = _role(el, "data-bordure", set(_BORDURES), avertissements, reference)
-    bordure_couleur = _role(
+    bordure_couleur = _role_couleur(
         el, "data-bordure-couleur", _COULEURS_BORDURE, avertissements, reference
     )
+    fond = _attribut(el, "data-fond").lower() or None
+    if fond and fond not in _FONDS:
+        hexa = normaliser_couleur(fond)
+        if hexa:
+            fond = hexa
+        else:
+            avertissements.append(
+                f"{reference} : data-fond={fond!r} inconnu — valeurs acceptées "
+                f"{', '.join(sorted(_FONDS))} ou une couleur CSS (#rrggbb, rgb())."
+            )
+            fond = None
+    gras = _booleen(el, "data-gras") or "gras" in _classes(el)
+    italique = _booleen(el, "data-italique") or "italique" in _classes(el)
+    souligne = _booleen(el, "data-souligne") or "souligne" in _classes(el)
+    alignement = _attribut(el, "data-align").lower() or None
+    police = normaliser_famille_police(_attribut(el, "data-police"))
+
+    # CSS de l'agent : attribut style= (héritage comprise) et règles <style>.
+    st = resolveur.style(el) if resolveur is not None else {}
+    if st:
+        if resolveur.explicite(st, "color") and st.get("color") and not couleur:
+            couleur = f"#{str(st['color']).lstrip('#')}"
+        if resolveur.explicite(st, "background-color") and st.get("background-color") and not fond:
+            fond = f"#{str(st['background-color']).lstrip('#')}"
+        if resolveur.explicite(st, "text-align") and st.get("text-align") and not alignement:
+            alignement = _ALIGNEMENT_CSS.get(str(st["text-align"]).lower())
+        if resolveur.explicite(st, "font-size") and st.get("font-size-pt") and not taille:
+            try:
+                taille = max(_TAILLE_MIN, min(_TAILLE_MAX, float(st["font-size-pt"])))
+            except (TypeError, ValueError):
+                pass
+        if resolveur.explicite(st, "font-weight") and st.get("bold"):
+            gras = True
+        if resolveur.explicite(st, "font-style") and st.get("italic"):
+            italique = True
+        if resolveur.explicite(st, "text-decoration") and st.get("underline"):
+            souligne = True
+        if resolveur.explicite(st, "font-family") and st.get("font-family") and not police:
+            police = normaliser_famille_police(str(st["font-family"]))
+
     return Cellule(
         texte=_texte(el),
         formule=formule,
         format_nombre=_format_nombre(_attribut(el, "data-format"), avertissements),
-        alignement=_attribut(el, "data-align").lower() or None,
-        gras=_booleen(el, "data-gras") or "gras" in _classes(el),
-        fond=_attribut(el, "data-fond").lower() or None,
+        alignement=alignement,
+        gras=gras,
+        fond=fond,
         renvoi=_booleen(el, "data-renvoi"),
         num="num" in _classes(el),
         colspan=_entier_attribut(el, "colspan"),
@@ -372,7 +435,29 @@ def _cellule(el: Tag, avertissements: list[str], reference: str) -> Cellule:
         taille=taille,
         bordure=bordure,
         bordure_couleur=bordure_couleur,
+        police=police,
+        italique=italique,
+        souligne=souligne,
     )
+
+
+def _role_couleur(
+    el: Tag, attribut: str, acceptes: set[str], avertissements: list[str], reference: str
+) -> str | None:
+    """Rôle nommé **ou** couleur CSS explicite (#rrggbb, rgb(), nommée)."""
+    valeur = _attribut(el, attribut).lower()
+    if not valeur:
+        return None
+    if valeur in acceptes:
+        return valeur
+    hexa = normaliser_couleur(valeur)
+    if hexa:
+        return hexa
+    avertissements.append(
+        f"{reference} : {attribut}={valeur!r} inconnu — valeurs acceptées "
+        f"{', '.join(sorted(acceptes))} ou une couleur CSS (#rrggbb, rgb())."
+    )
+    return None
 
 
 def _role(
@@ -422,7 +507,10 @@ def _colonnes_numeriques(entetes: list[Cellule]) -> set[int]:
 
 
 def _lignes_tableau(
-    table: Tag, avertissements: list[str], reference: str
+    table: Tag,
+    avertissements: list[str],
+    reference: str,
+    resolveur: ResolveurCSS | None = None,
 ) -> tuple[list[Cellule], list[Ligne]]:
     entetes: list[Cellule] = []
     lignes: list[Ligne] = []
@@ -436,7 +524,7 @@ def _lignes_tableau(
         est_entete = parent == "thead" or (not entetes and cellules[0].name == "th")
         if est_entete:
             entetes = [
-                _cellule(c, avertissements, f"{reference} en-tête")
+                _cellule(c, avertissements, f"{reference} en-tête", resolveur)
                 for c in cellules
             ]
             continue
@@ -450,7 +538,9 @@ def _lignes_tableau(
         lignes.append(
             Ligne(
                 cellules=[
-                    _cellule(c, avertissements, f"{reference} ligne {len(lignes) + 1}")
+                    _cellule(
+                        c, avertissements, f"{reference} ligne {len(lignes) + 1}", resolveur
+                    )
                     for c in cellules
                 ],
                 style=style,
@@ -503,7 +593,9 @@ def _kpis_classeur(racine: Tag) -> list[tuple[str, str]]:
 
 
 def _tables_donnees(
-    racine: Tag, avertissements: list[str]
+    racine: Tag,
+    avertissements: list[str],
+    resolveur: ResolveurCSS | None = None,
 ) -> list[tuple[str, list[Cellule], list[Ligne]]]:
     tables: list[tuple[str, list[Cellule], list[Ligne]]] = []
     deja_pris: set[str] = set()
@@ -511,7 +603,9 @@ def _tables_donnees(
         if "data" not in _classes(table):
             continue
         nom = _nom_feuille(racine, table, deja_pris, rang)
-        entetes, lignes = _lignes_tableau(table, avertissements, f"Tableau {rang + 1}")
+        entetes, lignes = _lignes_tableau(
+            table, avertissements, f"Tableau {rang + 1}", resolveur
+        )
         if not entetes and not lignes:
             continue
         tables.append((nom, entetes, lignes))
@@ -524,7 +618,9 @@ def _hex(couleur: str) -> str:
 
 
 def _couleur_fond(role: str, theme: Theme) -> str | None:
-    """Couleur de fond d'un rôle (le thème décide, jamais l'agent)."""
+    """Couleur de fond d'un rôle ou couleur CSS explicite."""
+    if role.startswith("#"):
+        return role
     return {
         "primaire": theme.primary,
         "doux": theme.soft,
@@ -534,13 +630,15 @@ def _couleur_fond(role: str, theme: Theme) -> str | None:
 
 
 def _couleur_texte(role: str, theme: Theme) -> str | None:
-    """Couleur de texte d'un rôle nommé (le thème décide, jamais l'agent)."""
+    """Couleur de texte d'un rôle nommé ou couleur CSS explicite."""
+    if role.startswith("#"):
+        return role
     return {
         "primaire": theme.primary,
         "accent": theme.accent,
         "ok": "#059669",
         "alerte": "#DC2626",
-        "texte": TEXTE,
+        "texte": theme.texte or TEXTE,
         "gris": MUTED,
         "blanc": "#FFFFFF",
     }.get(role)
@@ -670,9 +768,17 @@ def _feuille_tableau(
     # Titre du document, fusionné sur la largeur du tableau.
     ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=largeur)
     cellule_titre = ws.cell(row=1, column=1, value=titre_document)
-    cellule_titre.font = Font(bold=True, size=13, color=_hex(t.primary))
+    cellule_titre.font = Font(
+        bold=True,
+        size=13,
+        color=_hex(t.primary),
+        name=t.police_titres or t.police_texte or "Calibri",
+    )
     cellule_titre.alignment = Alignment(horizontal="left", vertical="center")
     ws.row_dimensions[1].height = 26
+    if t.fond:
+        ws.sheet_view.showGridLines = False
+        ws.sheet_properties.tabColor = t.accent.lstrip("#")
 
     # En-têtes : fond primaire, blanc, gras (fusions HTML respectées).
     remplir_en_tete = PatternFill("solid", start_color=_hex(t.primary))
@@ -688,7 +794,18 @@ def _feuille_tableau(
         couleur_entete = (
             _couleur_texte(entete.couleur, t) if entete.couleur else None
         ) or "#FFFFFF"
-        cellule.font = Font(bold=True, color=_hex(couleur_entete), size=entete.taille)
+        cellule.font = Font(
+            bold=True,
+            color=_hex(couleur_entete),
+            size=entete.taille,
+            name=entete.police or t.police_titres or t.police_texte or "Calibri",
+            italic=entete.italique,
+            underline="single" if entete.souligne else None,
+        )
+        if entete.fond:
+            couleur_fond_entete = _couleur_fond(entete.fond, t)
+            if couleur_fond_entete:
+                cellule.fill = PatternFill("solid", start_color=_hex(couleur_fond_entete))
         cellule.fill = remplir_en_tete
         cellule.alignment = Alignment(
             horizontal=_alignement(entete, "right" if entete.numerique else "left"),
@@ -734,11 +851,14 @@ def _feuille_tableau(
             elif cellule.fond == "primaire":
                 couleur = "#FFFFFF"
             else:
-                couleur = TEXTE
+                couleur = t.texte or TEXTE
             c.font = Font(
                 bold=gras,
                 color=_hex(couleur),
                 size=cellule.taille or 11,
+                name=cellule.police or t.police_texte or "Calibri",
+                italic=cellule.italique,
+                underline="single" if cellule.souligne else None,
             )
             defaut = "right" if index in numeriques else "left"
             c.alignment = Alignment(
@@ -761,7 +881,7 @@ def _feuille_tableau(
             fond_brut = cellule.fond or (
                 "doux" if total else ("alerte" if ligne.style == "alerte" else None)
             )
-            if fond_brut in _FONDS:
+            if fond_brut:
                 couleur_fond = _couleur_fond(fond_brut, t)
                 if couleur_fond:
                     c.fill = PatternFill("solid", start_color=_hex(couleur_fond))
@@ -807,16 +927,116 @@ def _feuille_kpis(wb: Workbook, t: Theme, kpis: list[tuple[str, str]], titre_doc
     ws = wb.create_sheet(title="Chiffres clés")
     ws.merge_cells("A1:B1")
     cellule_titre = ws.cell(row=1, column=1, value=titre_document)
-    cellule_titre.font = Font(bold=True, size=13, color=_hex(t.primary))
+    cellule_titre.font = Font(
+        bold=True,
+        size=13,
+        color=_hex(t.primary),
+        name=t.police_titres or t.police_texte or "Calibri",
+    )
     ws.row_dimensions[1].height = 26
+    police = t.police_texte or "Calibri"
     for rang, (label, valeur) in enumerate(kpis, start=3):
         cellule_label = ws.cell(row=rang, column=1, value=(label or "Indicateur").upper())
-        cellule_label.font = Font(size=9, color=_hex(MUTED))
+        cellule_label.font = Font(size=9, color=_hex(MUTED), name=police)
         cellule_valeur = ws.cell(row=rang, column=2, value=valeur)
-        cellule_valeur.font = Font(bold=True, size=12, color=_hex(t.primary))
+        cellule_valeur.font = Font(bold=True, size=12, color=_hex(t.primary), name=police)
         cellule_valeur.alignment = Alignment(horizontal="right")
     ws.column_dimensions["A"].width = 28
     ws.column_dimensions["B"].width = 18
+
+
+def _octets_image(source: str, base_dir: Path) -> bytes:
+    """Décode une image (data URI ou fichier local) ; lève ValueError sinon."""
+    if source.startswith("data:"):
+        entete, separateur, donnees = source.partition(",")
+        if not separateur or "base64" not in entete:
+            raise ValueError("image data URI invalide (base64 attendu)")
+        return base64.b64decode(donnees)
+    if re.match(r"^https?://", source):
+        raise ValueError("image distante non intégrée (télécharger l'image d'abord)")
+    chemin = Path(re.sub(r"^file:/*", "", source)) if source.startswith("file:") else Path(source)
+    if not chemin.is_absolute():
+        chemin = base_dir / chemin
+    if not chemin.is_file():
+        raise ValueError("fichier introuvable")
+    return chemin.read_bytes()
+
+
+def _poser_images(
+    wb: Workbook,
+    racine: Tag,
+    base_dir: Path,
+    avertissements: list[str],
+) -> None:
+    """Pose les images du corps dans le classeur (feuille « Illustrations »).
+
+    Une image peut viser une cellule précise avec ``data-feuille`` et
+    ``data-cellule`` (ex. ``data-cellule="F4"``) ; sinon elle est rangée dans
+    la feuille « Illustrations » avec sa légende (``alt``). Une image
+    introuvable ou illisible est signalée, jamais silencieusement perdue.
+    """
+    images = racine.find_all("img")
+    if not images:
+        return
+    feuille_illu = None
+    ligne_courante = 2
+    noms_feuilles = [ws.title for ws in wb.worksheets]
+    for index, img in enumerate(images[:80], start=1):
+        source = _attribut(img, "src")
+        libelle = _attribut(img, "alt") or f"Image {index}"
+        if not source:
+            avertissements.append(f"Image {index} sans source (src) : ignorée.")
+            continue
+        try:
+            donnees = _octets_image(source, base_dir)
+            image_xl = XLImage(io.BytesIO(donnees))
+            if image_xl.width > 720:
+                ratio = 720 / image_xl.width
+                image_xl.width = 720
+                image_xl.height = int(image_xl.height * ratio)
+        except Exception as erreur:  # noqa: BLE001 - cause nommée dans le constat
+            avertissements.append(
+                f"Image {index} non intégrée au classeur ({type(erreur).__name__}) : "
+                f"{libelle[:80]} — {str(erreur)[:120]}"
+            )
+            continue
+        feuille = _attribut(img, "data-feuille")
+        cellule = _attribut(img, "data-cellule").upper()
+        if cellule and not re.fullmatch(r"[A-Z]{1,3}[1-9][0-9]{0,6}", cellule):
+            avertissements.append(
+                f"Image {index} : data-cellule={cellule!r} invalide — "
+                "image rangée dans la feuille « Illustrations »."
+            )
+            cellule = ""
+        if not feuille:
+            figure = img.find_parent("figure")
+            if figure is not None:
+                feuille = _attribut(figure, "data-feuille")
+                if not cellule:
+                    cellule = _attribut(figure, "data-cellule").upper()
+        if cellule and feuille in noms_feuilles:
+            wb[feuille].add_image(image_xl, cellule)
+            continue
+        if cellule and feuille and feuille not in noms_feuilles:
+            avertissements.append(
+                f"Image {index} : feuille {feuille!r} introuvable — "
+                "image rangée dans la feuille « Illustrations »."
+            )
+        if feuille_illu is None:
+            feuille_illu = wb.create_sheet(title="Illustrations")
+            feuille_illu.column_dimensions["A"].width = 110
+            feuille_illu.cell(row=1, column=1, value="Illustrations").font = Font(
+                bold=True, size=13
+            )
+        feuille_illu.cell(row=ligne_courante, column=1, value=libelle)
+        feuille_illu.add_image(image_xl, f"A{ligne_courante + 1}")
+        lignes_image = max(2, int(image_xl.height / 20) + 2)
+        ligne_courante += lignes_image + 3
+    if len(images) > 80:
+        avertissements.append(
+            f"{len(images) - 80} image(s) au-delà de la limite de 80 ignorée(s) "
+            "dans le classeur."
+        )
 
 
 # --------------------------------------------------------------------------- point d'entrée
@@ -829,6 +1049,8 @@ def rendre_xlsx(
     auteur: str = "",
     avertissements: list[str] | None = None,
     graphiques: Mapping[str, Mapping[str, Any]] | None = None,
+    css_agent: str = "",
+    base_dir: str | Path | None = None,
 ) -> Path:
     """Écrit le classeur et retourne son chemin.
 
@@ -857,7 +1079,9 @@ def rendre_xlsx(
     constats: list[str] = [] if avertissements is None else avertissements
 
     racine = BeautifulSoup(corps_html, "html.parser")
-    tables = _tables_donnees(racine, constats)
+    resolveur = ResolveurCSS(css_agent, t)
+    resolveur.enregistrer(racine)
+    tables = _tables_donnees(racine, constats, resolveur)
     kpis = _kpis_classeur(racine)
     if not tables and not kpis:
         raise ValidationError(
@@ -873,6 +1097,7 @@ def rendre_xlsx(
         _feuille_tableau(wb, nom, t, entetes, lignes, titre, constats)
     if kpis:
         _feuille_kpis(wb, t, kpis, titre)
+    _poser_images(wb, racine, Path(base_dir or "."), constats)
 
     # Graphiques : les ancres du corps désignent l'emplacement, la spec porte
     # les données. Sans ancre ni spec, rien n'est posé (et rien n'est caché).

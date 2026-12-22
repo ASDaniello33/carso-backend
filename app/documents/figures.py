@@ -3,7 +3,7 @@
 Pourquoi ce module : le moteur professionnel savait déjà dessiner des graphiques,
 des illustrations et des schémas SVG ; le ``DocumentSpec`` et la conversion
 HTML→DOCX/PDF, non. Résultat mesuré avant cet incrément : un agent qui écrivait
-un ``<svg>`` dans ``generer_document_html`` obtenait un document **sans** le
+un ``<svg>`` écrit dans un livrable HTML obtenait un document **sans** le
 schéma (balise retirée silencieusement), et un ``document_spec`` ne pouvait
 qu'insérer une image existante — jamais un graphique.
 

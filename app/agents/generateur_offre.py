@@ -101,7 +101,7 @@ DEFINITION = AgentDefinition(
     # reste la VALIDATION DU DOCUMENT — une confirmation par appel n'ajoute
     # aucune décision, elle interrompt une rédaction progressive plusieurs fois
     # par livrable. Retirés ici : ``generer_document``,
-    # ``generer_document_html``.
+    # ``generer_document_professionnel``.
     approval_required=(
         # Supprimer un document est une décision humaine : HITL avant exécution.
         "supprimer_document",
@@ -125,6 +125,9 @@ DEFINITION = AgentDefinition(
         "docx-officiels",
         "pdf-officiels",
         "generation-document",
+        # Direction artistique (principes Anthropic adaptés à CARSO) : thème,
+        # composition, affiche, présentation.
+        "design-anthropic",
         # Outils réels de l'agent : import d'un tableau XLSX et script ancré
         # pour un traitement en série.
         "xlsx-officiels",

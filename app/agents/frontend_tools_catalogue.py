@@ -161,7 +161,7 @@ OUTILS_FRONTEND: tuple[OutilFrontend, ...] = (
         agents=TOUS_LES_AGENTS_UI,
         usage=(
             "Après une génération (generer_document_professionnel, "
-            "generer_document_html, generer_document) ou l'édition d'une copie "
+            "generer_document) ou l'édition d'une copie "
             "de modèle, offrir le téléchargement. Ne pas inventer d'identifiant."
         ),
     ),

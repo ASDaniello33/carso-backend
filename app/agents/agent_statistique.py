@@ -84,6 +84,9 @@ DEFINITION = AgentDefinition(
         # Livrable (rapport, synthèse) : déposé en proposition, jamais approuvé.
         "generer_document",
         "generer_document_professionnel",
+        # Correction d'une section du livrable produit : le reste est conservé,
+        # au lieu de régénérer tout le rapport pour une faute ponctuelle.
+        "modifier_section_document",
         # Image (INC-135) : graphique fourni en base64, sinon dessiné en SVG et
         # rasterisé ; même dépôt en proposition, affichage par ``afficher_image``.
         "generer_affiche",
@@ -120,6 +123,8 @@ DEFINITION = AgentDefinition(
         "xlsx-officiels",
         "pdf-officiels",
         "generation-document",
+        # Direction artistique des livrables (documents, affiches, visuels).
+        "design-anthropic",
         "scripts-python",
     ),
     hitl_scenarios=SCENARIOS_HITL,

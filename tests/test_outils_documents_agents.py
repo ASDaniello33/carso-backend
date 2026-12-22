@@ -43,7 +43,6 @@ OUTILS_LECTURE = (
 OUTILS_PRODUCTION = (
     "generer_document",
     "generer_document_professionnel",
-    "generer_document_html",
     "valider_document",
     "render_document",
     "corriger_document",
@@ -70,10 +69,10 @@ def test_assistant_formateur_expose_tous_les_outils_documents() -> None:
 
     manquants = [nom for nom in (*OUTILS_LECTURE, *OUTILS_PRODUCTION) if nom not in noms]
     assert not manquants, f"tools documentaires absents du graphe : {manquants}"
-    # Les deux voies de génération demandées : le professionnel (prioritaire
-    # docx/pdf) ET le document libre.
+    # Le professionnel est l'UNIQUE voie de génération libre (thème ou CSS
+    # libre) : l'ancien outil HTML dédié n'est plus exposé.
     assert "generer_document_professionnel" in noms
-    assert "generer_document_html" in noms
+    assert "generer_document_html" not in noms
 
 
 def test_statistique_lit_les_documents_et_ne_produit_qu_un_livrable() -> None:
@@ -106,8 +105,12 @@ def test_statistique_lit_les_documents_et_ne_produit_qu_un_livrable() -> None:
     # générateur professionnel et la voie HTML libre (INC-113, commit du 07/11
     # qui a étendu le statistique aux rapports et tableaux de bord). Ce qui
     # reste interdit est nommé : validation, rendu serveur, correction d'un
-    # document existant, analyse d'un modèle de référence.
+    # ``document_spec``, analyse d'un modèle de référence.
     assert "generer_document_professionnel" in noms
+    # INC-195 : le livrable produit se corrige par section (le reste est
+    # conservé) — sans cet outil, une faute obligeait à tout régénérer.
+    assert "modifier_section_document" in noms
+    assert set(OUTILS_LECTURE) <= noms
     interdits = set(OUTILS_PRODUCTION) - {
         "generer_document_professionnel",
         "generer_document",

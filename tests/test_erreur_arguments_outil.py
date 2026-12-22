@@ -90,6 +90,43 @@ def test_un_payload_correct_passe_toujours() -> None:
     assert json.loads(str(sortie))["ok"] is True
 
 
+class _ItemIllustration(BaseModel):
+    texte: str = Field(max_length=80, description="Texte court.")
+
+
+class _EntreeIllustrations(BaseModel):
+    illustrations: list[dict[str, list[_ItemIllustration]]] = Field(
+        description="Illustrations."
+    )
+
+
+def test_un_champ_trop_long_dit_la_vraie_cause() -> None:
+    """Run réel : ``illustrations.4.items.0.texte`` trop long a reçu « la forme
+    attendue est un objet, pas une liste » — trois essais à l'aveugle. Le
+    message nomme désormais le champ et la contrainte."""
+    outil = to_langchain_tool(
+        TypedTool(
+            name="generer_document_professionnel",
+            description="Génère un document.",
+            input_schema=_EntreeIllustrations,
+            handler=lambda payload: {"ok": True},
+        )
+    )
+
+    sortie = outil.invoke({"illustrations": [{"items": [{"texte": "x" * 120}]}]})
+
+    charge = _contenu(sortie)
+    assert charge["ok"] is False
+    message = charge["error"]["message"]
+    assert "objet, pas une liste" not in message
+    assert "illustrations" in message and "texte" in message
+    assert "80" in message
+    assert any(
+        "texte" in str(item.get("champ", ""))
+        for item in charge["error"]["details"]["erreurs"]
+    )
+
+
 def test_le_resume_de_schema_ne_recopie_pas_le_schema_entier() -> None:
     """Un message d'erreur reste lisible : jamais 39 k caractères de JSON."""
     from app.tools.documents.schemas import GenererDocumentInput

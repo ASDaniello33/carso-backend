@@ -10,7 +10,7 @@ Ce que ces tests verrouillent, dans l'ordre de la demande :
    une erreur nommée (jamais une figure manquante en silence) ;
 3. **quatre renderers** — un même ``DocumentSpec`` donne : SVG vectoriel en
    HTML, PNG dans le DOCX, image dans le PDF, image ancrée dans le XLSX ;
-4. **``generer_document_html``** — le ``<svg>`` n'est **plus supprimé** (deux
+4. **conversion HTML** (``convertir_html_bytes``) — le ``<svg>`` n'est **plus supprimé** (deux
    images dans le DOCX, deux images dans le PDF) et les ancres
    ``data-graphique`` / ``data-illustration`` remplissent la figure du serveur,
    avec refus d'une ancre inconnue ou d'une figure sans ancre ;
@@ -241,7 +241,7 @@ def test_image_raster_sans_svg_reste_signalee_dans_le_classeur() -> None:
     assert any("image non reportée" in str(valeur) for valeur in valeurs)
 
 
-# --- 4. generer_document_html : SVG conservé + ancres -------------------------
+# --- 4. Conversion HTML : SVG conservé + ancres -------------------------------
 
 
 def test_html_vers_docx_conserve_le_svg() -> None:

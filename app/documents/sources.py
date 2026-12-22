@@ -29,9 +29,9 @@ Le principal et son jumeau partagent la **même** source : corriger l'un corrige
 les deux (un DOCX corrigé sans son PDF d'aperçu, ou l'inverse, serait un
 document à deux vérités).
 
-Un document déposé sans source (import, ``generer_document`` structuré,
-``generer_document_html``) n'est pas éditable par section : le module le dit
-explicitement au lieu de deviner un contenu.
+Un document déposé sans source (import, ``generer_document`` structuré) n'est
+pas éditable par section : le module le dit explicitement au lieu de deviner
+un contenu.
 """
 
 from __future__ import annotations

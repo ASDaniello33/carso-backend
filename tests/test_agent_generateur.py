@@ -98,7 +98,6 @@ def test_contrat_skills_et_hitl() -> None:
     # le livrable naît ``proposed`` et reste à valider par un humain.
     for nom in (
         "generer_document",
-        "generer_document_html",
         "generer_document_professionnel",
         "copier_modele_document",
         "remplir_modele",

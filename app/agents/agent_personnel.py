@@ -117,6 +117,8 @@ DEFINITION = AgentDefinition(
         "pdf-officiels",
         "docx-officiels",
         "generation-document",
+        # Direction artistique des livrables (documents, affiches, visuels).
+        "design-anthropic",
         "scripts-python",
     ),
     hitl_scenarios=SCENARIOS_HITL,

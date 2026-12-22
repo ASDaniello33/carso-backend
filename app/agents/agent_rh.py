@@ -67,7 +67,7 @@ DEFINITION = AgentDefinition(
     tools=NOMS_TOOLS,
     collaboration=(),
     # Les outils de génération de documents (``generer_document``,
-    # ``generer_document_html``) ne sont PAS sous approbation d'appel (INC-123) :
+    # ``generer_document_professionnel``) ne sont PAS sous approbation d'appel (INC-123) :
     # ils déposent un livrable en ``proposed``, jamais officiel — la décision
     # humaine reste la validation du document. Les écritures métier ci-dessous
     # restent sous HITL : elles modifient des données réelles.
@@ -102,6 +102,8 @@ DEFINITION = AgentDefinition(
     # professionnel — la référence des documents de l'agent (CV, notes).
     skills=(
         "generation-document",
+        # Direction artistique des livrables (CV, notes, affiches).
+        "design-anthropic",
         # Structure/lisibilité d'un PDF et scripts ancrés : outils réels de
         # l'agent, leurs guides doivent être chargeables.
         "pdf-officiels",

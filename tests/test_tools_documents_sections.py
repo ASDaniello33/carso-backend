@@ -102,11 +102,14 @@ def _generer(
         "action": "generer",
         "titre": titre,
         "format": format,
-        "type_document": "offre",
         "contenu_html": corps,
         "propose_par": IDENTITE.agent_id,
+        # Un document de type « offre » exige une ancre (INC-192), donc une
+        # organisation : ces cas passent ``organisation=…``.
+        "type_document": "autre",
     }
     if organisation is not None:
+        demande["type_document"] = "offre"
         demande["ancre"] = "organisation"
         demande["entity_id"] = str(organisation.id)
     elif ancre is not None:
