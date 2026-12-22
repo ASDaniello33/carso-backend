@@ -18,6 +18,8 @@ tiret cadratin, sortie en proposition.
 ## 1. Quand charger ce skill
 
 - avant une **affiche**, un logo, un visuel ;
+- avant une **application interactive** générée par `generateSandboxedUi`
+  (interface HTML/CSS/JS de l'agent statistique) ;
 - avant une **présentation** (`format="pptx"`) ou un **document** soigné ;
 - quand l'utilisateur demande « quelque chose de beau », « un design », « une
   charte », « une mise en page » ;

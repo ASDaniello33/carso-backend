@@ -88,6 +88,24 @@ def test_le_skill_est_declare_par_les_agents_qui_produisent_des_visuels() -> Non
         assert "design-anthropic" in definition.skills, definition.agent_id
 
 
+def test_les_prompts_imposent_de_lire_le_skill_avant_de_produire() -> None:
+    """L'agent doit LIRE le fichier avant de générer (constat de recette)."""
+    from pathlib import Path
+
+    prompts = Path(__file__).resolve().parents[1] / "app" / "agents" / "prompts"
+    for nom in (
+        "agent_statistique.md",
+        "agent_generateur_offre.md",
+        "agent_assistant_formateur.md",
+        "agent_personnel.md",
+        "agent_rh.md",
+        "agent_generaliste_readonly.md",
+    ):
+        texte = (prompts / nom).read_text(encoding="utf-8")
+        assert "/skills/design-anthropic/SKILL.md" in texte, nom
+        assert "Design d'abord" in texte, nom
+
+
 def test_chaque_agent_avec_generation_document_charge_aussi_le_design() -> None:
     avec_generation = [d for d in AGENT_DEFINITIONS if "generation-document" in d.skills]
     assert avec_generation

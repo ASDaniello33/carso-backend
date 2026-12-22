@@ -164,6 +164,7 @@ def reecrire_corps(
     corps: bytes,
     *,
     session_factory: Callable[[], Any] | None = None,
+    agent_id: str | None = None,
 ) -> bytes:
     """Corps JSON normalisé + contexte de pièces, ou l'original si rien ne change."""
     try:
@@ -173,6 +174,7 @@ def reecrire_corps(
     if not isinstance(payload, dict):
         return corps
     normalise = normaliser_pieces_jointes(payload)
+    from app.agents.mode_visualisation import injecter_mode_dans_payload
     from app.agents.page_courante import injecter_page_dans_payload
     from app.agents.pieces_jointes_contexte import injecter_contexte_dans_payload
 
@@ -183,6 +185,10 @@ def reecrire_corps(
     # devient un identifiant réel dans son message. Aucun droit n'est accordé
     # ici — les services revérifient le périmètre.
     enrichi = injecter_page_dans_payload(enrichi)
+    # Moteur de visualisation de l'agent statistique (INC-196) : une ligne
+    # technique devant le dernier message, lue par le prompt — même chemin
+    # que la page ouverte, aucun droit accordé. Réservé à l'agent statistique.
+    enrichi = injecter_mode_dans_payload(enrichi, agent_id=agent_id)
     if enrichi is payload:
         return corps
     try:
@@ -283,7 +289,9 @@ class MiddlewarePiecesJointes:
         # Le corps est déjà consommé : l'app en aval ne peut plus le relire
         # depuis le serveur, il faut donc **toujours** le rejouer — même quand
         # il n'est pas modifié (sinon la requête resterait en attente).
-        nouveau = reecrire_corps(corps)
+        chemin = scope.get("path") or ""
+        agent_id = chemin[len(self.base):].strip("/") or None
+        nouveau = reecrire_corps(corps, agent_id=agent_id)
         normale = nouveau is corps or nouveau == corps
         if normale:
             await self.app(scope, _receive_rejouee(nouveau, receive), send)

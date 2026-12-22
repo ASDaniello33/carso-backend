@@ -38,6 +38,7 @@ from app.agents.frontend_tools_catalogue import bloc_outils_frontend
 from app.agents.historique_outils import HistoriqueOutilsCoherentMiddleware
 from app.agents.images_outils import ImagesOutilsMiddleware
 from app.agents.mesure_latence_modele import MesureLatenceModeleMiddleware
+from app.agents.mode_visualisation import EnteteModeVisualisationMiddleware
 from app.agents.page_courante import BLOC_PAGE_COURANTE, EntetePageCouranteMiddleware
 from app.agents.pieces_jointes_contexte import BLOC_PIECES_JOINTES
 from app.agents.prompt import (
@@ -345,6 +346,9 @@ def create_carso_deep_agent(
     # le tour suivant passe pour une réédition et rejoue la réponse précédente) ;
     # c'est ici que le modèle ne reçoit que la page du dernier message.
     middleware.append(EntetePageCouranteMiddleware())
+    # Même règle pour le moteur de visualisation (INC-196) : seul le dernier
+    # message porte l'en-tête du moteur choisi (dashboard ou artifact).
+    middleware.append(EnteteModeVisualisationMiddleware())
     # Résumé d'historique : seuil en **fraction de la fenêtre déclarée** (75 %)
     # et comptage de l'entrée réelle, au lieu du défaut de la bibliothèque
     # (170 000 jetons absolus, déclenché aussi sur le total déclaré par le

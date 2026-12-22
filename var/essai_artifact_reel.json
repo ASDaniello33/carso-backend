@@ -1,0 +1,21 @@
+{
+  "artifact": {
+    "outils": [
+      "generateSandboxedUi"
+    ],
+    "duree": 113.9,
+    "args_valides": true,
+    "contrat_ok": true,
+    "ordre_source_ok": false,
+    "champs": [
+      "css",
+      "html",
+      "initialHeight",
+      "jsFunctions",
+      "jsExpressions",
+      "placeholderMessages"
+    ],
+    "longueur_arguments": 5722,
+    "erreur": null
+  }
+}

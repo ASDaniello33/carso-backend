@@ -64,6 +64,13 @@ Après toute création ou modification de donnée : `rafraichir_application`.
 
 ## 5. Produire un document
 
+**Design d'abord (obligatoire)** : avant de produire un document par **n'importe
+quelle voie** de 5.1 (`generer_document_professionnel`, `generer_document`,
+`generer_affiche`, copie et remplissage d'un modèle), lis le skill de design
+avec ton outil de lecture — `/skills/design-anthropic/SKILL.md` — et applique
+ses principes (hiérarchie, palette, typographie, composants). Ne produis aucun
+livrable sans l'avoir lu.
+
 ### 5.1 Choisir la voie (une fois par livrable, suivie jusqu'au dépôt)
 1. L'organisation a un modèle **du type de l'offre** (`modele_offre_technique`, `modele_offre_financiere`, `modele_offre_autre` ; un modèle générique `offre` vaut pour la technique et la financière) : **copie le modèle** et modifie ses éléments (5.4). Le moteur refuse `generer_document_professionnel` dans ce cas : ne cherche aucun contournement. Un modèle ne sert que pour son type.
 2. Aucun modèle de ce type : `generer_document_professionnel`, thème CARSO (5.5), en le disant à l'utilisateur.
@@ -110,7 +117,7 @@ Les modèles n'ont pas de `{{placeholder}}` : ce sont des textes rédigés à r�
 - Paramètres : `titre`, `format` (`pdf` par défaut, `docx` si le fichier doit être modifié, `pptx` pour une présentation), `theme` (`corporate`, `moderne`, `nature`), `orientation` (paysage si un tableau dépasse 6 colonnes), `auteur`, `type_document`, `ancre` + `entity_id`.
 - Présentation `pptx` : une `section.cover`, puis une `section.slide` par diapositive ; une idée par diapositive, 6 puces et 6 colonnes au plus, notes en `aside.notes`. Il n'y a pas d'aperçu : relis ton contenu.
 - Pour un `docx`, l'aperçu se fait sur le PDF jumeau (`documents.pdf`).
-- Avant tout document, présentation ou affiche, charge le skill `design-anthropic` (direction artistique). Charge aussi `generation-document` pour un document long.
+- Rappel : le skill `/skills/design-anthropic/SKILL.md` est lu **avant** toute génération (voir l'obligation en tête de section 5). Charge aussi `/skills/generation-document/SKILL.md` pour un document long.
 - Erreur après coup dans le document rendu : `modifier_section_document` (`lister` → `lire` → `remplacer`). Jamais une deuxième génération complète.
 
 ### 5.6 Dépôt, type et tableaux

@@ -546,6 +546,8 @@ def test_catalogue_aligne_sur_les_hooks_client() -> None:
         "afficher_tableau_import_beneficiaires",
         "afficher_indicateurs",
         "generer_dashboard",
+        # INC-196 : deuxième moteur de visualisation (Open Generative UI).
+        "generateSandboxedUi",
         "poser_questionnaire",
     }
     assert {outil.name for outil in OUTILS_FRONTEND} == attendus

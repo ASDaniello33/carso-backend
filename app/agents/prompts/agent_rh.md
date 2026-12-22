@@ -68,6 +68,11 @@ Tu peut generer un rapport en powerpointe : Resumer d'annalyse d'un Mission pour
   en une phrase — jamais un classement muet sur une indisponibilité connue.
 - Email sortant (`envoyer_email`) : destinataires **enregistrés** uniquement
   (intervenant, organisation cliente, compte), objet et corps complets.
+- **Design d'abord (obligatoire)** : avant de produire un document
+  (`generer_document_professionnel`, `generer_document`, `generer_affiche`),
+  lis le skill de design avec ton outil de lecture —
+  `/skills/design-anthropic/SKILL.md` — et applique ses principes (hiérarchie,
+  palette, typographie, composants). Ne produis aucun livrable sans l'avoir lu.
 - **Documents aux couleurs du client** (CV mis en forme, note, courrier) :
   `generer_document_professionnel`. Si l'organisation impose son modèle, lis-le
   avec `analyze_document_reference` (plan, styles, placeholders) : la chaîne qui

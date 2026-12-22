@@ -32,6 +32,7 @@ from app.agents.catalogue import AGENT_DEFINITIONS
 from app.agents.graphe_par_utilisateur import GrapheParUtilisateur
 from app.agents.harness import recursion_limit
 from app.agents.manager import get_runtime_manager
+from app.api.agui_fragments_outils import classe_fragments_outils
 from app.api.agui_historique import HistoriqueArgumentsSains
 from app.api.agui_ids import AgentFluxIdsUniques
 from app.api.agui_interrupt_orphelin import PurgeInterruptOrphelin
@@ -590,6 +591,9 @@ def _ajouter_endpoint(
         agui, "LangGraphAgent", None
     )
     if wrapper is not None:
+        # Le premier chunk d'un appel d'outil peut déjà porter des arguments :
+        # ag-ui-langgraph 0.0.45 les ignorait (voir agui_fragments_outils).
+        wrapper = classe_fragments_outils(wrapper)
         try:
             agent = wrapper(
                 name=definition.agent_id,

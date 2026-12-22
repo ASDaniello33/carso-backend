@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><style>:root{--primary:#1F4E79;--accent:#2E86AB;--ok:#1E8E5A;--bad:#C0392B;--fond:#F4F7FB;--texte:#1F2937}
+*{box-sizing:border-box;margin:0;padding:0;font-family:'Segoe UI',Arial,sans-serif}
+body{background:var(--fond);color:var(--texte);padding:24px}
+.wrap{max-width:860px;margin:0 auto}
+h1{color:var(--primary);font-size:1.5rem;margin-bottom:4px}
+.sous{color:#6B7280;font-size:.9rem;margin-bottom:20px}
+.carte{background:#fff;border-radius:12px;box-shadow:0 2px 8px rgba(31,78,121,.12);padding:20px;margin-bottom:18px}
+.carte h2{font-size:1.05rem;color:var(--primary);margin-bottom:14px}
+.controle{margin-bottom:16px}
+.controle label{display:flex;justify-content:space-between;font-weight:600;font-size:.9rem;margin-bottom:6px}
+.controle .val{color:var(--accent);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--primary)}
+.kpi-ligne{display:flex;gap:14px;flex-wrap:wrap}
+.kpi{flex:1;min-width:180px;background:var(--fond);border-radius:10px;padding:16px;text-align:center;border-top:4px solid var(--primary)}
+.kpi .valeur{display:block;font-size:1.5rem;font-weight:700;font-variant-numeric:tabular-nums}
+.kpi .libelle{font-size:.8rem;color:#6B7280;text-transform:uppercase;letter-spacing:.5px}
+.kpi.pos{border-top-color:var(--ok)} .kpi.pos .valeur{color:var(--ok)}
+.kpi.neg{border-top-color:var(--bad)} .kpi.neg .valeur{color:var(--bad)}
+.actions{display:flex;gap:10px;align-items:center;margin-top:6px}
+button{background:var(--primary);color:#fff;border:none;border-radius:8px;padding:10px 18px;font-size:.9rem;font-weight:600;cursor:pointer}
+button:hover{background:#16405f}
+.note{font-size:.75rem;color:#6B7280;margin-top:10px}
+.barre{height:14px;border-radius:7px;background:#E5E7EB;overflow:hidden;margin-top:8px}
+.barre>div{height:100%;background:var(--ok);width:0%;transition:width .2s}
+.legende-barre{display:flex;justify-content:space-between;font-size:.75rem;color:#6B7280;margin-top:4px}</style></head>
+<body><div class="wrap">
+  <h1>Simulateur de rentabilité</h1>
+  <p class="sous">Déplacez les curseurs : les indicateurs se recalculent en temps réel.</p>
+
+  <div class="carte">
+    <h2>Paramètres</h2>
+    <div class="controle">
+      <label>Prix de vente unitaire <span class="val" id="affPrix"></span></label>
+      <input type="range" id="prix" min="1000" max="200000" step="1000" value="50000">
+    </div>
+    <div class="controle">
+      <label>Coût unitaire <span class="val" id="affCout"></span></label>
+      <input type="range" id="cout" min="1000" max="200000" step="1000" value="30000">
+    </div>
+    <div class="controle">
+      <label>Quantité vendue <span class="val" id="affQte"></span></label>
+      <input type="range" id="qte" min="1" max="1000" step="1" value="100">
+    </div>
+    <div class="actions">
+      <button id="reset">Réinitialiser</button>
+      <span class="note">Valeurs par défaut : 50 000 Ar / 30 000 Ar / 100 unités.</span>
+    </div>
+  </div>
+
+  <div class="carte">
+    <h2>Résultats</h2>
+    <div class="kpi-ligne">
+      <div class="kpi"><span class="valeur" id="ca">0</span><span class="libelle">Chiffre d'affaires</span></div>
+      <div class="kpi pos" id="kpiBenef"><span class="valeur" id="benef">0</span><span class="libelle">Bénéfice</span></div>
+      <div class="kpi"><span class="valeur" id="marge">0</span><span class="libelle">Marge (bénéfice / CA)</span></div>
+    </div>
+    <div class="barre"><div id="barreMarge"></div></div>
+    <div class="legende-barre"><span>Coûts</span><span id="partCout"></span><span>CA</span></div>
+    <p class="note" id="alerte"></p>
+  </div>
+</div>
+<script>function fmt(n){return new Intl.NumberFormat('fr-FR').format(Math.round(n)) + ' Ar';}
+function lire(){return {p:+document.getElementById('prix').value, c:+document.getElementById('cout').value, q:+document.getElementById('qte').value};}
+function calculer(){
+  var d=lire();
+  document.getElementById('affPrix').textContent=fmt(d.p);
+  document.getElementById('affCout').textContent=fmt(d.c);
+  document.getElementById('affQte').textContent=d.q + ' unité(s)';
+  var ca=d.p*d.q, couts=d.c*d.q, benef=ca-couts;
+  var marge=ca>0 ? benef/ca*100 : 0;
+  document.getElementById('ca').textContent=fmt(ca);
+  document.getElementById('benef').textContent=fmt(benef);
+  document.getElementById('marge').textContent=marge.toFixed(1)+' %';
+  var kb=document.getElementById('kpiBenef');
+  kb.className='kpi '+(benef>=0?'pos':'neg');
+  var part=ca>0 ? Math.min(100, couts/ca*100) : 0;
+  document.getElementById('barreMarge').style.width=(100-part)+'%';
+  document.getElementById('partCout').textContent='Coûts : '+part.toFixed(1)+' % du CA';
+  var al=document.getElementById('alerte');
+  if(d.c>d.p){al.textContent='Attention : le coût unitaire dépasse le prix de vente, chaque unité vendue génère une perte de '+fmt(d.c-d.p)+'.';}
+  else if(benef===0){al.textContent='Seuil de rentabilité atteint : le bénéfice est nul.';}
+  else{al.textContent='Marge unitaire : '+fmt(d.p-d.c)+' par unité vendue.';}
+}
+function init(){
+  ['prix','cout','qte'].forEach(function(id){document.getElementById(id).addEventListener('input',calculer);});
+  document.getElementById('reset').addEventListener('click',function(){
+    document.getElementById('prix').value=50000;
+    document.getElementById('cout').value=30000;
+    document.getElementById('qte').value=100;
+    calculer();
+  });
+  calculer();
+}</script>
+<script>init()</script>
+</body></html>

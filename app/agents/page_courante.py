@@ -173,25 +173,43 @@ def entete_page(page: PageCourante) -> str:
     return f"[Page ouverte : {page.reference()}]"
 
 
+_FAMILLE_PAGE = re.compile(r"^\[Page ouverte :[^\]\n]*\]\n?")
+#: En-tête de l'autre module (mode de visualisation), inséré avant la page.
+_FAMILLE_MODE = re.compile(r"^(?:\[Moteur de visualisation :[^\]\n]*\]\n?)")
+
+
 def _poser_entete(contenu: Any, page: PageCourante) -> tuple[Any, bool]:
-    """Préfixe l'en-tête une fois : chaîne ou parties de texte AG-UI."""
+    """Préfixe l'en-tête une seule fois : chaîne ou parties de texte AG-UI.
+
+    Les lignes ``[Page ouverte …]`` déjà présentes dans le bloc d'en-têtes de
+    tête sont retirées avant de reposer la ligne courante : une seule ligne
+    par message, même quand l'autre module (mode de visualisation) a posé la
+    sienne devant (voir ``entetes_techniques``).
+    """
+    from app.agents.entetes_techniques import retirer_entetes_famille
+
     entete = entete_page(page)
-    if isinstance(contenu, str):
-        if contenu.startswith(entete):
-            return contenu, False
-        return f"{entete}\n{contenu}", True
-    if isinstance(contenu, list):
-        premier = next(
-            (
-                partie.get("text")
-                for partie in contenu
-                if isinstance(partie, dict) and isinstance(partie.get("text"), str)
-            ),
-            None,
-        )
-        if isinstance(premier, str) and premier.startswith(entete):
-            return contenu, False
-        return [{"type": "text", "text": entete}, *contenu], True
+    propre = retirer_entetes_famille(contenu, _FAMILLE_PAGE)
+    if isinstance(propre, str):
+        prefixe = _FAMILLE_MODE.match(propre)
+        tete = prefixe.group(0) if prefixe else ""
+        reste = propre[len(tete) :]
+        nouveau = f"{tete}{entete}\n{reste}" if reste else f"{tete}{entete}"
+        return (contenu, False) if nouveau == contenu else (nouveau, True)
+    if isinstance(propre, list):
+        # Ordre canonique : moteur en tête, puis page (même ordre que
+        # l'empilement historique mode → page), pour que le second tour rende
+        # exactement le même contenu et la même charge utile.
+        debut = 0
+        while (
+            debut < len(propre)
+            and isinstance(propre[debut], dict)
+            and isinstance(propre[debut].get("text"), str)
+            and _FAMILLE_MODE.match(propre[debut]["text"])
+        ):
+            debut += 1
+        nouveau = [*propre[:debut], {"type": "text", "text": entete}, *propre[debut:]]
+        return (contenu, False) if nouveau == contenu else (nouveau, True)
     return contenu, False
 
 
