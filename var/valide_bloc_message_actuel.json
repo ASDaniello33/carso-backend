@@ -1,0 +1,35 @@
+{
+  "1_creation": {
+    "blocs": 1,
+    "messages": 2,
+    "details": [
+      {
+        "rang_message": -1,
+        "nb_messages": 2,
+        "dans_dernier_message": false,
+        "texte": "",
+        "visible_ecran": true
+      }
+    ]
+  },
+  "2_correction": {
+    "blocs": 1,
+    "messages": 4,
+    "details": [
+      {
+        "rang_message": -1,
+        "nb_messages": 4,
+        "dans_dernier_message": false,
+        "texte": "",
+        "visible_ecran": true
+      }
+    ]
+  },
+  "2_position_pixels": {
+    "haut": 581,
+    "hauteur": 109,
+    "fenetre": 1000
+  },
+  "ok": false,
+  "erreurs_console": []
+}

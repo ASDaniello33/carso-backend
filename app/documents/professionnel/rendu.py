@@ -26,6 +26,8 @@ from pathlib import Path
 from typing import Any
 
 from app.core.errors import GenerationError, ValidationError
+from app.documents.navigateur import NavigateurIndisponible
+from app.documents.navigateur import sans_chemin as _sans_chemin
 
 from .css_agent import appliquer_theme_css, parametres_page
 from .docx_renderer import rendre_docx
@@ -40,8 +42,6 @@ from .html_builder import (
 )
 from .illustrations import render_illustration
 from .pdf_renderer import (
-    NavigateurIndisponible,
-    _sans_chemin,
     navigateur_disponible,
     rendre_pdf,
 )

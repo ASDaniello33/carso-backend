@@ -1,0 +1,39 @@
+{
+  "avant": {
+    "blocs": 1,
+    "details": [
+      {
+        "iframe": true,
+        "largeur": 361,
+        "hauteur": 98,
+        "dans_un_message": true,
+        "textes_avant_bloc": 1,
+        "textes_apres_bloc": 0
+      }
+    ],
+    "texte": "Suivi RH\n\nBonjour, voici la carte de suivi RH."
+  },
+  "apres": {
+    "blocs": 1,
+    "details": [
+      {
+        "iframe": true,
+        "largeur": 361,
+        "hauteur": 98,
+        "dans_un_message": true,
+        "textes_avant_bloc": 1,
+        "textes_apres_bloc": 0
+      }
+    ],
+    "texte": "Suivi RH validé\n\nBonjour, voici la carte de suivi RH."
+  },
+  "appels_outils": [],
+  "activites": [],
+  "resultats": [],
+  "ordre_evenements": [],
+  "erreurs_console": [],
+  "journal_render": "2026-12-23 20:27:24 | INFO     | app.agents.mesure_modele | outil : agent=agent_rh, outil=render_artefact, duree=2.34 s, thread=2ff65042-e09b-4819-a6de-1fda146ef670, run=01a2a3f1-71fc-7632-b91d-e080af74435e",
+  "journal_correction": "2026-12-23 20:27:28 | INFO     | app.agents.mesure_modele | outil : agent=agent_rh, outil=corriger_artefact, duree=1.06 s, thread=2ff65042-e09b-4819-a6de-1fda146ef670, run=01a2a3f1-71fc-7632-b91d-e080af74435e",
+  "meme_run": true,
+  "ok": false
+}

@@ -19,10 +19,52 @@ from app.documents.styles import DocumentStyle, StyleTableau
 __all__ = [
     "alignement_cellule",
     "couleur_cellule",
+    "couleur_lisible_sur",
     "fond_cellule",
     "gras_cellule",
+    "est_fond_fonce",
     "est_ligne_de_donnee_alternee",
 ]
+
+#: Couleurs de repli pour garder un contraste lisible sur un fond imposé.
+TEXTE_CLAIR = "#FFFFFF"
+TEXTE_SOMBRE = "#000000"
+
+
+def _composantes(couleur: str) -> tuple[int, int, int] | None:
+    """Décompose ``#RRGGBB`` en trois canaux, ou ``None`` si la valeur est illisible."""
+    valeur = couleur.strip().lstrip("#")
+    if len(valeur) == 3:
+        valeur = "".join(c * 2 for c in valeur)
+    if len(valeur) != 6:
+        return None
+    try:
+        return (int(valeur[0:2], 16), int(valeur[2:4], 16), int(valeur[4:6], 16))
+    except ValueError:
+        return None
+
+
+def est_fond_fonce(couleur: str | None) -> bool:
+    """Vrai si la couleur est sombre (luminance perçue sous le seuil de 0,5)."""
+    canaux = _composantes(couleur) if couleur else None
+    if canaux is None:
+        return False
+    rouge, vert, bleu = canaux
+    luminance = (0.299 * rouge + 0.587 * vert + 0.114 * bleu) / 255.0
+    return luminance < 0.5
+
+
+def couleur_lisible_sur(fond: str | None, couleur: str | None) -> str | None:
+    """Retourne ``couleur``, ou un repli clair/sombre si le contraste manque.
+
+    La règle ne s'applique que si un fond est réellement posé : sans fond, la
+    couleur demandée est conservée telle quelle.
+    """
+    if not fond or not couleur:
+        return couleur
+    if est_fond_fonce(fond) and est_fond_fonce(couleur):
+        return TEXTE_CLAIR
+    return couleur
 
 #: Alignement du spec → valeur neutre, traduite par chaque renderer.
 ALIGNEMENTS: dict[str, str] = {
@@ -65,12 +107,24 @@ def fond_cellule(
 
 
 def couleur_cellule(
-    cellule: Any, *, en_entete: bool, style: DocumentStyle, tokens: StyleTableau
+    cellule: Any,
+    *,
+    en_entete: bool,
+    style: DocumentStyle,
+    tokens: StyleTableau,
+    fond: str | None = None,
 ) -> str:
-    """Couleur de texte effective d'une cellule (cellule > en-tête > corps)."""
+    """Couleur de texte effective d'une cellule (cellule > en-tête > corps).
+
+    Si un fond foncé est posé sur la cellule, un texte sombre est remplacé par
+    un texte clair : l'en-tête reste lisible quel que soit le fond choisi.
+    """
+    couleur = cellule.couleur_texte or (
+        tokens.entete_couleur if en_entete else style.corps.couleur
+    )
     if cellule.couleur_texte:
         return cellule.couleur_texte
-    return tokens.entete_couleur if en_entete else style.corps.couleur
+    return couleur_lisible_sur(fond, couleur) or couleur
 
 
 def alignement_cellule(

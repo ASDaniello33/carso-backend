@@ -65,6 +65,9 @@ NOMS_TOOLS: tuple[str, ...] = (
     "lire_element_document",
     # Une fiche ou une liste photographiée se lit dans l'image.
     "lire_image",
+    # Vérification visuelle d'un artefact interactif : rendu Chromium hors ligne.
+    "render_artefact",
+    "corriger_artefact",
     # Renommage et suppression d'un document existant : contenu jamais
     # régénéré ; la suppression passe par une validation humaine.
         "renommer_document",

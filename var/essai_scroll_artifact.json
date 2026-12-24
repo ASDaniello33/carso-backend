@@ -1,0 +1,45 @@
+{
+  "mesures_avant": {
+    "cadre": 650,
+    "zone": {
+      "hauteur": 610,
+      "defilable": 1900,
+      "scrollTop": 0
+    },
+    "iframe": {
+      "h": 1900,
+      "w": 1134
+    },
+    "contenu": null
+  },
+  "mesures_apres_scroll": {
+    "scrollTop": 1290,
+    "hauteur": 610,
+    "defilable": 1900
+  },
+  "molette": {
+    "zone_scrollTop": 1341,
+    "page_scrollTop": 0
+  },
+  "bouton_plein_ecran_present": true,
+  "mesures_plein_ecran": {
+    "plein": "fixed",
+    "rect": {
+      "top": 0,
+      "left": 0,
+      "h": 900,
+      "w": 1440
+    },
+    "zone": {
+      "h": 812,
+      "defilable": 1951
+    },
+    "iframe_h": 1951,
+    "viewport": {
+      "h": 900,
+      "w": 1440
+    }
+  },
+  "sortie_echap": "static",
+  "erreurs_console": []
+}

@@ -75,7 +75,18 @@ DEFINITION = AgentDefinition(
         "generation-document",
         # Direction artistique des livrables (documents, affiches, présentations).
         "design-anthropic",
+        # Applications interactives (render_artefact, corriger_artefact).
+        "artefact-interactif",
+        # Méthode de gestion de session (déplacée du prompt système).
+        "gestion-session",
+        # Chaîne « modèle d'une organisation » (copier puis éditer la copie).
+        "modele-organisation",
         "scripts-python",
+        # Playbooks de format (Anthropic adaptés).
+        "docx",
+        "pdf",
+        "xlsx",
+        "pptx",
     ),
     hitl_scenarios=(
         HitlScenario(

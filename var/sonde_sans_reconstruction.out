@@ -1,0 +1,158 @@
+{
+  "bloc_apparu": true,
+  "journal_juste_apres_reload": {
+    "demarrages": [
+      {
+        "quand": 1798108751029,
+        "url": "/connexion",
+        "octets": 2,
+        "agents": {}
+      },
+      {
+        "quand": 1798108760180,
+        "url": "/missions",
+        "octets": 2,
+        "agents": {}
+      },
+      {
+        "quand": 1798108784533,
+        "url": "/missions",
+        "octets": 1078,
+        "agents": {
+          "agent_rh": {
+            "nb": 3,
+            "roles": [
+              "user",
+              "assistant",
+              "activity"
+            ],
+            "activites": [
+              {
+                "id": "rendu-sonde-activity",
+                "generating": false,
+                "cssComplete": true,
+                "htmlComplete": true,
+                "htmlTaille": 41,
+                "cles": [
+                  "generating",
+                  "css",
+                  "cssComplete",
+                  "html",
+                  "htmlComplete",
+                  "jsFunctions",
+                  "jsFunctionsComplete",
+                  "jsExpressions",
+                  "jsExpressionsComplete"
+                ]
+              }
+            ],
+            "outils": [
+              "render_artefact"
+            ],
+            "argsRendu": [
+              {
+                "artefact_id": "sonde",
+                "html": true
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "requetes": [
+      {
+        "url": "http://localhost:8000/api/v1/agui/agent_rh",
+        "quand": 1798108768593
+      }
+    ],
+    "flux": []
+  },
+  "bloc_revient": true,
+  "roles_apres_reload": {
+    "roles": [
+      "user",
+      "assistant",
+      "activity"
+    ],
+    "activites": [
+      {
+        "id": "rendu-sonde-activity",
+        "generating": false,
+        "htmlComplete": true,
+        "htmlTaille": 41
+      }
+    ]
+  },
+  "dom_bloc": {
+    "nb": 1,
+    "texte": "",
+    "iframe": 152
+  },
+  "journal_final": {
+    "demarrages": [
+      {
+        "quand": 1798108751029,
+        "url": "/connexion",
+        "octets": 2,
+        "agents": {}
+      },
+      {
+        "quand": 1798108760180,
+        "url": "/missions",
+        "octets": 2,
+        "agents": {}
+      },
+      {
+        "quand": 1798108784533,
+        "url": "/missions",
+        "octets": 1078,
+        "agents": {
+          "agent_rh": {
+            "nb": 3,
+            "roles": [
+              "user",
+              "assistant",
+              "activity"
+            ],
+            "activites": [
+              {
+                "id": "rendu-sonde-activity",
+                "generating": false,
+                "cssComplete": true,
+                "htmlComplete": true,
+                "htmlTaille": 41,
+                "cles": [
+                  "generating",
+                  "css",
+                  "cssComplete",
+                  "html",
+                  "htmlComplete",
+                  "jsFunctions",
+                  "jsFunctionsComplete",
+                  "jsExpressions",
+                  "jsExpressionsComplete"
+                ]
+              }
+            ],
+            "outils": [
+              "render_artefact"
+            ],
+            "argsRendu": [
+              {
+                "artefact_id": "sonde",
+                "html": true
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "requetes": [
+      {
+        "url": "http://localhost:8000/api/v1/agui/agent_rh",
+        "quand": 1798108768593
+      }
+    ],
+    "flux": []
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "termine": true,
+  "duree_s": 26.9,
+  "titresCarte": [
+    "Génération de l'application interactive…",
+    "Application interactive générée"
+  ],
+  "titresCadre": [
+    "Génération de l'application interactive par l'Agent Statistique…",
+    "Application interactive générée par l'Agent Statistique."
+  ],
+  "toastsMax": 1,
+  "toastsTotal": 1,
+  "erreurs_console": []
+}

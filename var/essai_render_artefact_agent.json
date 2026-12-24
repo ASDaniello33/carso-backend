@@ -1,0 +1,41 @@
+{
+  "duree_run_s": 26.6,
+  "artefact_pret": true,
+  "etat_artefact": {
+    "present": true,
+    "count": 1,
+    "iframe": true,
+    "overlay": false,
+    "w": 361,
+    "h": 135
+  },
+  "reponse_finale": "L'artefact est rendu et vérifié. Voici ce que je vois réellement sur la capture :\n\nTitre : « Suivi RH », en haut, en gros caractères serif, en bleu foncé (bleu marine).\nParagraphe : « Bonjour », en texte noir, juste sous le titre.\nBouton : « Cliquer », petit bouton gris clair avec bordure, sous le paragraphe.\nFond : blanc, sans débordement horizontal, aucune erreur JavaScript signalée.\n\nLe clic remplace le paragraphe par « Cliqué » (logique JS attachée au bouton) ; la capture montre l'état initial « Bonjour », avant interaction. L'application est affichée dans le panneau du chat.",
+  "messages_agent": 2,
+  "texte_iframe": "Suivi RH\n\nBonjour\n\nCliquer",
+  "ordre_outils": [
+    "render_artefact"
+  ],
+  "appels_verification": [
+    {
+      "arguments": {
+        "html": "<div class=\"app\">\n  <h1>Suivi RH</h1>\n  <p id=\"message\">Bonjour</p>\n  <button id=\"btn\">Cliquer</button>\n</div>",
+        "jsExpressions": [
+          "document.getElementById('btn').addEventListener('click', function(){ document.getElementById('message').textContent = 'Cliqué'; });"
+        ]
+      },
+      "resultat_debut": "{\"ok\": true, \"largeur\": 360, \"theme\": \"clair\", \"hauteur_totale\": 800, \"hauteur_capturee\": 800, \"tronquee\": false, \"largeur_contenu\": 360, \"debordement_horizontal\": false, \"ressources_externes_bloquees\": 0, \"erreurs_js\": [], \"tranches\": 1, \"vision_activee\": true, \"avertissements\": [], \"message\": \"Rendu visuel de l'artefact fourni : observe réellement l'image ou les images jointes (lisibilité du texte, contrôles coupés ou qui se chevauchent, contraste, débordement) avant de présenter l'artefact. S'il réussit, l'interface affiche l'artefact avec ces mêmes arguments : aucun autre appel n'est nécessaire. Si un défaut est visible, corrige le code et rappelle render_artefact une fois avec la version corrigée : seul le dernier rendu réussi est affiché. Le rendu est hors ligne : aucune ressource externe n'est chargée.\"}Artefact rendu — largeur 360px, thème clair, hauteur 800px.{\"type\": \"image_url\", \"image_url\": {\"url\": \"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAWgAAAMgCAIAAACBE2+qAAAQAElEQVR4nOzdf2zX9YHH8c8dy3UxYYQEGRd2kNRRj02m+yXnosYFCGSdu8mQTdhdFAesnHKKTuvpxE43cf5C9OjEE1k2/IGI27QLBogOyRY8dSounWU2gUiOKQlRErMuI7lvv5S230KBVykI8niEP/r5fD99tyX5Pvv+vD+f77cf+ctf/1YAJP6+AAgJBxATDiAmHEBMOICYcAAx4QBiwgHEhAOICQcQEw4gJhxATDiAmHAAMeEAYsIBxIQDiAkHEBMOICYcQEw4gJhwADHhAGLCAcSEA4gJBxATDiAmHEDsI4d0VNu2dT9dtGDZ+k3bd5W3Bw4dVj3mwq/W1X71izUDW26f2Pi5ZxaPKw7Tu7+7Y8qMZZvaBo6ZsXDlDWMHFX2XDLV+TvWcVcVBVQ0aNqTq5NHjzzv3km/Xjjm5Khxk9PxnH6/707XDZjYd6Kiaq19YffGIAo51f3fQv1b/7u8XTZ+65MXdQ8bV33b3t8cOPako3t+1+YWHb"
+    }
+  ],
+  "analyse": {
+    "aucun_generateSandboxedUi": true,
+    "aucune_reecriture_du_code": true,
+    "html_complet_dans_le_rendu": true,
+    "resultat_ok": true,
+    "image_transportee": true,
+    "aucun_refus": true,
+    "artefact_affiche_dans_le_chat": true,
+    "reponse_decrit_le_rendu": true
+  },
+  "erreurs_console": [],
+  "ok": true
+}

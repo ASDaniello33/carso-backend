@@ -39,6 +39,8 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Emu, Pt, RGBColor
 
+from app.documents.renderers.commun import couleur_lisible_sur
+
 try:
     from PIL import Image
     _HAS_PIL = True
@@ -1242,6 +1244,15 @@ class HtmlToDocxConverter:
                     cell_style["bold"] = True
                 if cell_style.get("background-color"):
                     set_table_cell_shading(cell, cell_style["background-color"])
+                    couleur_lisible = couleur_lisible_sur(
+                        cell_style["background-color"],
+                        cell_style.get("color") or "000000",
+                    )
+                    if couleur_lisible and couleur_lisible.startswith("#"):
+                        couleur_lisible = couleur_lisible[1:]
+                    if couleur_lisible != cell_style.get("color"):
+                        cell_style = dict(cell_style)
+                        cell_style["color"] = couleur_lisible
                 set_cell_margins(cell, 3, 4, 3, 4)
                 cell.paragraphs[0].text = ""
                 self._render_children(cell_el, cell_style, cell, seed_paragraph=cell.paragraphs[0])

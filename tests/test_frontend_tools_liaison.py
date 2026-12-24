@@ -244,14 +244,12 @@ def test_stub_langchain_emet_la_sentinelle_protocole() -> None:
 
 
 def test_stubs_pour_agent_portent_tous_la_sentinelle() -> None:
-    """Tout stub passé au modèle émet la sentinelle, pas un résultat métier."""
+    """Tout stub émet la sentinelle (l'artefact n'est plus un outil frontend)."""
     from app.agents.frontend_tools_catalogue import OUTILS_FRONTEND
 
     vus = 0
     for outil in OUTILS_FRONTEND:
         projection = stub_frontend_langchain(outil.name, outil.description)
-        # Le handler (post-validation schéma) renvoie la sentinelle brute,
-        # quel que soit le schéma de l'outil.
         assert projection.handler({}) == SENTINELLE_FRONTEND
         vus += 1
     assert vus == len(OUTILS_FRONTEND)
@@ -546,8 +544,6 @@ def test_catalogue_aligne_sur_les_hooks_client() -> None:
         "afficher_tableau_import_beneficiaires",
         "afficher_indicateurs",
         "generer_dashboard",
-        # INC-196 : deuxième moteur de visualisation (Open Generative UI).
-        "generateSandboxedUi",
         "poser_questionnaire",
     }
     assert {outil.name for outil in OUTILS_FRONTEND} == attendus

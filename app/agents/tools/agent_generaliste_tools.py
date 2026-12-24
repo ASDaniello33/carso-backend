@@ -100,6 +100,9 @@ NOMS_TOOLS: tuple[str, ...] = (
     READ_DOCUMENT_TOOL,
     # Vision : une image déposée se lit en la voyant (scan, capture).
     "lire_image",
+    # Vérification visuelle d'un artefact interactif : rendu Chromium hors ligne.
+    "render_artefact",
+    "corriger_artefact",
     # Renommage et suppression d'un document existant : contenu jamais
     # régénéré ; la suppression passe par une validation humaine.
         "renommer_document",

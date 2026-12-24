@@ -1,0 +1,396 @@
+A terminé
+B terminé
+C terminé
+{
+  "A_run_termine_puis_gestes": {
+    "affiche": true,
+    "1_apres_run": {
+      "blocs": 1,
+      "iframe_hauteur": 104,
+      "texte": "",
+      "persiste": {
+        "octets": 2328,
+        "agents": {
+          "agent_rh": {
+            "fil": "dedbf1c3-b4e7-466e-a5b6-92e520b00d1d",
+            "nb": 4,
+            "roles": [
+              "user",
+              "assistant",
+              "tool",
+              "activity"
+            ],
+            "activites": [
+              "rendu-repro-activity"
+            ]
+          }
+        }
+      },
+      "url": "/missions",
+      "chats": 1
+    },
+    "2_rapports": {
+      "blocs": 1,
+      "iframe_hauteur": 0,
+      "texte": "",
+      "persiste": {
+        "octets": 2534,
+        "agents": {
+          "agent_rh": {
+            "fil": "dedbf1c3-b4e7-466e-a5b6-92e520b00d1d",
+            "nb": 5,
+            "roles": [
+              "user",
+              "assistant",
+              "tool",
+              "activity",
+              "assistant"
+            ],
+            "activites": [
+              "rendu-repro-activity"
+            ]
+          }
+        }
+      },
+      "url": "/rapports",
+      "chats": 2
+    },
+    "3_retour": {
+      "blocs": 1,
+      "iframe_hauteur": 104,
+      "texte": "",
+      "persiste": {
+        "octets": 2630,
+        "agents": {
+          "agent_rh": {
+            "fil": "dedbf1c3-b4e7-466e-a5b6-92e520b00d1d",
+            "nb": 5,
+            "roles": [
+              "user",
+              "assistant",
+              "activity",
+              "assistant",
+              "tool"
+            ],
+            "activites": [
+              "rendu-repro-activity"
+            ]
+          }
+        }
+      },
+      "url": "/missions",
+      "chats": 1
+    },
+    "4_revient_apres_reload": true,
+    "4_apres_reload": {
+      "blocs": 1,
+      "iframe_hauteur": 104,
+      "texte": "",
+      "persiste": {
+        "octets": 2630,
+        "agents": {
+          "agent_rh": {
+            "fil": "dedbf1c3-b4e7-466e-a5b6-92e520b00d1d",
+            "nb": 5,
+            "roles": [
+              "user",
+              "assistant",
+              "activity",
+              "assistant",
+              "tool"
+            ],
+            "activites": [
+              "rendu-repro-activity"
+            ]
+          }
+        }
+      },
+      "url": "/missions",
+      "chats": 1
+    },
+    "journal": {
+      "requetes": [
+        {
+          "url": "http://localhost:8000/api/v1/agui/agent_rh",
+          "envoye": {
+            "threadId": "dedbf1c3-b4e7-466e-a5b6-92e520b00d1d",
+            "roles": [
+              "user"
+            ],
+            "activitesEnvoyees": 0,
+            "outils": [],
+            "appelRenduComplet": []
+          }
+        }
+      ],
+      "flux": [
+        {
+          "url": "http://localhost:8000/api/v1/agui/agent_rh",
+          "types": [
+            "RUN_STARTED",
+            "RAW",
+            "STEP_STARTED",
+            "STATE_SNAPSHOT",
+            "STEP_FINISHED",
+            "TOOL_CALL_START",
+            "TOOL_CALL_ARGS",
+            "TOOL_CALL_END",
+            "TOOL_CALL_RESULT",
+            "TEXT_MESSAGE_START",
+            "TEXT_MESSAGE_CONTENT",
+            "TEXT_MESSAGE_END",
+            "MESSAGES_SNAPSHOT",
+            "RUN_FINISHED"
+          ],
+          "snapshots": [
+            {
+              "nb": 4,
+              "roles": [
+                "user",
+                "assistant",
+                "tool",
+                "assistant"
+              ],
+              "activites": 0,
+              "outils": [
+                "render_artefact"
+              ],
+              "appelsRendus": [
+                {
+                  "artefact_id": "repro",
+                  "html": true
+                }
+              ],
+              "resultats": 1
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "B_reload_pendant_run": {
+    "bloc_apparu": true,
+    "1_au_moment_du_reload": {
+      "blocs": 1,
+      "iframe_hauteur": 0,
+      "texte": "",
+      "persiste": {
+        "octets": 353,
+        "agents": {
+          "agent_rh": {
+            "fil": "824bed54-a4b9-4218-9a2e-66727ffb2dad",
+            "nb": 1,
+            "roles": [
+              "user"
+            ],
+            "activites": []
+          }
+        }
+      },
+      "url": "/missions",
+      "chats": 1
+    },
+    "2_revient_apres_reload": true,
+    "2_apres_reload": {
+      "blocs": 1,
+      "iframe_hauteur": 104,
+      "texte": "",
+      "persiste": {
+        "octets": 2328,
+        "agents": {
+          "agent_rh": {
+            "fil": "824bed54-a4b9-4218-9a2e-66727ffb2dad",
+            "nb": 4,
+            "roles": [
+              "user",
+              "assistant",
+              "tool",
+              "activity"
+            ],
+            "activites": [
+              "rendu-repro-activity"
+            ]
+          }
+        }
+      },
+      "url": "/missions",
+      "chats": 1
+    },
+    "3_apres_attente": {
+      "blocs": 1,
+      "iframe_hauteur": 104,
+      "texte": "",
+      "persiste": {
+        "octets": 2328,
+        "agents": {
+          "agent_rh": {
+            "fil": "824bed54-a4b9-4218-9a2e-66727ffb2dad",
+            "nb": 4,
+            "roles": [
+              "user",
+              "assistant",
+              "tool",
+              "activity"
+            ],
+            "activites": [
+              "rendu-repro-activity"
+            ]
+          }
+        }
+      },
+      "url": "/missions",
+      "chats": 1
+    },
+    "journal": {
+      "requetes": [
+        {
+          "url": "http://localhost:8000/api/v1/agui/agent_rh",
+          "envoye": {
+            "threadId": "824bed54-a4b9-4218-9a2e-66727ffb2dad",
+            "roles": [
+              "user"
+            ],
+            "activitesEnvoyees": 0,
+            "outils": [],
+            "appelRenduComplet": []
+          }
+        }
+      ],
+      "flux": []
+    }
+  },
+  "C_navigation_pendant_run": {
+    "bloc_apparu": true,
+    "1_avant_navigation": {
+      "blocs": 1,
+      "iframe_hauteur": 0,
+      "texte": "",
+      "persiste": {
+        "octets": 353,
+        "agents": {
+          "agent_rh": {
+            "fil": "6e9a7228-f690-46e1-a3e4-2d0cb951fcee",
+            "nb": 1,
+            "roles": [
+              "user"
+            ],
+            "activites": []
+          }
+        }
+      },
+      "url": "/missions",
+      "chats": 1
+    },
+    "2_rapports": {
+      "blocs": 0,
+      "iframe_hauteur": 0,
+      "texte": "",
+      "persiste": {
+        "octets": 2598,
+        "agents": {
+          "agent_rh": {
+            "fil": "6e9a7228-f690-46e1-a3e4-2d0cb951fcee",
+            "nb": 5,
+            "roles": [
+              "user",
+              "assistant",
+              "activity",
+              "assistant",
+              "tool"
+            ],
+            "activites": [
+              "rendu-repro-activity"
+            ]
+          }
+        }
+      },
+      "url": "/rapports",
+      "chats": 1
+    },
+    "3_retour": {
+      "blocs": 1,
+      "iframe_hauteur": 104,
+      "texte": "",
+      "persiste": {
+        "octets": 2598,
+        "agents": {
+          "agent_rh": {
+            "fil": "6e9a7228-f690-46e1-a3e4-2d0cb951fcee",
+            "nb": 5,
+            "roles": [
+              "user",
+              "assistant",
+              "activity",
+              "assistant",
+              "tool"
+            ],
+            "activites": [
+              "rendu-repro-activity"
+            ]
+          }
+        }
+      },
+      "url": "/missions",
+      "chats": 1
+    },
+    "journal": {
+      "requetes": [
+        {
+          "url": "http://localhost:8000/api/v1/agui/agent_rh",
+          "envoye": {
+            "threadId": "6e9a7228-f690-46e1-a3e4-2d0cb951fcee",
+            "roles": [
+              "user"
+            ],
+            "activitesEnvoyees": 0,
+            "outils": [],
+            "appelRenduComplet": []
+          }
+        }
+      ],
+      "flux": [
+        {
+          "url": "http://localhost:8000/api/v1/agui/agent_rh",
+          "types": [
+            "RUN_STARTED",
+            "RAW",
+            "STEP_STARTED",
+            "STATE_SNAPSHOT",
+            "STEP_FINISHED",
+            "TOOL_CALL_START",
+            "TOOL_CALL_ARGS",
+            "TOOL_CALL_END",
+            "TOOL_CALL_RESULT",
+            "TEXT_MESSAGE_START",
+            "TEXT_MESSAGE_CONTENT",
+            "TEXT_MESSAGE_END",
+            "MESSAGES_SNAPSHOT",
+            "RUN_FINISHED"
+          ],
+          "snapshots": [
+            {
+              "nb": 4,
+              "roles": [
+                "user",
+                "assistant",
+                "tool",
+                "assistant"
+              ],
+              "activites": 0,
+              "outils": [
+                "render_artefact"
+              ],
+              "appelsRendus": [
+                {
+                  "artefact_id": "repro",
+                  "html": true
+                }
+              ],
+              "resultats": 1
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

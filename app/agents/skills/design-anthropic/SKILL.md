@@ -18,15 +18,17 @@ tiret cadratin, sortie en proposition.
 ## 1. Quand charger ce skill
 
 - avant une **affiche**, un logo, un visuel ;
-- avant une **application interactive** générée par `generateSandboxedUi`
-  (interface HTML/CSS/JS de l'agent statistique) ;
+- avant une **application interactive** (`render_artefact`) : le skill
+  `artefact-interactif` complète ce guide pour la mise en page étroite, les
+  interactions et la vérification ;
 - avant une **présentation** (`format="pptx"`) ou un **document** soigné ;
 - quand l'utilisateur demande « quelque chose de beau », « un design », « une
   charte », « une mise en page » ;
 - quand tu hésites entre les thèmes, les palettes, les composants ou les figures.
 
-Il complète `generation-document` (méthode et composants du moteur) et
-`docx-officiels` / `pdf-officiels` / `xlsx-officiels` (lecture et modèles). Un
+Il complète `generation-document` (méthode et composants du moteur),
+`artefact-interactif` (applications interactives) et `docx-officiels` /
+`pdf-officiels` / `xlsx-officiels` (lecture et modèles). Un
 modèle imposé par l'organisation reste prioritaire : on ne redessine pas son
 document. Si un outil nommé ici n'est pas dans ton contrat, ne l'appelle pas.
 

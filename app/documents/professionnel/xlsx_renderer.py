@@ -381,7 +381,7 @@ def _cellule(
     )
     fond = _attribut(el, "data-fond").lower() or None
     if fond and fond not in _FONDS:
-        hexa = normaliser_couleur(fond)
+        hexa = _couleur_css_explicite(fond)
         if hexa:
             fond = hexa
         else:
@@ -441,16 +441,36 @@ def _cellule(
     )
 
 
+_RE_COULEUR_FONCTION = re.compile(r"(?:rgba?|hsla?)\(")
+
+
+def _couleur_css_explicite(valeur: str) -> str | None:
+    """Couleur CSS **écrite comme telle** (#rrggbb, rgb(), hsl()), sinon ``None``.
+
+    Un mot seul (``violet``) est un rôle, jamais une couleur CSS nommée : sur
+    ``data-couleur`` ou ``data-fond``, un mot inconnu est ignoré avec un
+    avertissement. Une couleur nommée reste acceptée dans ``style=`` et
+    ``<style>``, où la propriété CSS dit qu'il s'agit d'une couleur.
+    """
+    if not (valeur.startswith("#") or _RE_COULEUR_FONCTION.match(valeur)):
+        return None
+    return normaliser_couleur(valeur)
+
+
 def _role_couleur(
     el: Tag, attribut: str, acceptes: set[str], avertissements: list[str], reference: str
 ) -> str | None:
-    """Rôle nommé **ou** couleur CSS explicite (#rrggbb, rgb(), nommée)."""
+    """Rôle nommé **ou** couleur CSS explicite (#rrggbb, rgb(), hsl()).
+
+    Un rôle inconnu est ignoré avec un avertissement : un mot seul comme
+    ``violet`` n'est pas pris pour une couleur CSS nommée.
+    """
     valeur = _attribut(el, attribut).lower()
     if not valeur:
         return None
     if valeur in acceptes:
         return valeur
-    hexa = normaliser_couleur(valeur)
+    hexa = _couleur_css_explicite(valeur)
     if hexa:
         return hexa
     avertissements.append(

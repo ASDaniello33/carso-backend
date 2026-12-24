@@ -203,12 +203,13 @@ dev = [
 [tool.setuptools.packages.find]
 include = ["app*"]
 
-# Les skills des agents (``app/agents/skills/<nom>/SKILL.md``) et les system
+# Les skills des agents (``app/agents/skills/<nom>/SKILL.md``), leurs licences
+# (``LICENSE.txt`` des skills adaptés d'Anthropic, texte Apache-2.0) et les system
 # prompts (``app/agents/prompts/*.md``) sont des données du paquet : sans ces
 # entrées, un wheel n'embarquerait que les .py, et un agent monté depuis un wheel
 # perdrait ses skills et ses instructions.
 [tool.setuptools.package-data]
-"app.agents" = ["skills/**/*.md", "prompts/**/*.md"]
+"app.agents" = ["skills/**/*.md", "skills/**/*.txt", "prompts/**/*.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

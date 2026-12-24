@@ -373,29 +373,6 @@ OUTILS_FRONTEND: tuple[OutilFrontend, ...] = (
             "langsearch_web_search, chaque source déclarée."
         ),
     ),
-    # INC-196 : deuxième moteur de visualisation de l'agent statistique —
-    # Open Generative UI (CopilotKit). Outil fourni par le provider frontend
-    # quand `openGenerativeUI` est actif ; le backend ne fait que le déclarer
-    # au modèle (stub « Forwarded to client »). L'application HTML/CSS/JS est
-    # rendue dans une iframe sandboxée côté navigateur : aucun code généré
-    # n'est exécuté sur le serveur.
-    OutilFrontend(
-        name="generateSandboxedUi",
-        description=(
-            "Génère une application interactive (HTML, CSS, JavaScript) affichée "
-            "dans le chat en iframe sandboxée : curseurs, formulaires, calculs "
-            "immédiats, graphiques dynamiques, simulateurs. Paramètres dans cet "
-            "ordre : initialHeight, placeholderMessages, css, html, jsFunctions, "
-            "jsExpressions. Aucun accès au DOM hôte ni aux données CARSO : "
-            "aucune donnée secrète, aucun identifiant technique."
-        ),
-        agents=frozenset({AGENT_STATISTIQUE}),
-        usage=(
-            "Mode application interactive : outil manipulable, simulateur, "
-            "calculateur ou application personnalisée. Toute valeur réelle vient "
-            "des tools ; une hypothèse se déclare comme fictive dans l'interface."
-        ),
-    ),
 )
 
 OUTILS_PAR_NOM: dict[str, OutilFrontend] = {outil.name: outil for outil in OUTILS_FRONTEND}
@@ -1014,45 +991,6 @@ class PayloadDashboard(BaseModel):
     note_methode: str | None = None
 
 
-class PayloadSandboxedUi(BaseModel):
-    """Arguments de ``generateSandboxedUi`` (Open Generative UI).
-
-    Contrat du provider CopilotKit (``GenerateSandboxedUiArgsSchema``) : les
-    six champs arrivent dans cet ordre imposé — hauteur, messages d'attente,
-    styles, balisage, fonctions puis expressions. Tout champ supplémentaire est
-    toléré sans être interprété (``extra="allow"``).
-    """
-
-    model_config = ConfigDict(extra="allow")
-
-    initialHeight: int | None = Field(
-        default=None, description="Hauteur estimée du rendu final, en pixels."
-    )
-    placeholderMessages: list[str] | None = Field(
-        default=None, description="2 à 4 messages courts affichés pendant la génération."
-    )
-    css: str | None = Field(
-        default=None, description="Tous les styles, en premier : l'interface n'est jamais vide."
-    )
-    html: str | None = Field(
-        default=None, description="Balisage du corps, sans bloc <style> ni script monolithique."
-    )
-    jsFunctions: str | None = Field(
-        default=None,
-        description=(
-            "Déclarations de fonctions (scripts classiques, sans await au sommet). "
-            "L'initialisation ne se fait ni dans html ni par un attribut oninput."
-        ),
-    )
-    jsExpressions: list[str] | None = Field(
-        default=None,
-        description=(
-            "Obligatoire : au moins l'appel d'initialisation (ex. [\"init()\"]) ; "
-            "instructions synchrones courtes appliquées une à une après jsFunctions."
-        ),
-    )
-
-
 class PayloadResultatsWeb(BaseModel):
     """Arguments de ``afficher_resultats_web`` — même contrat que le hook client.
 
@@ -1253,7 +1191,6 @@ SCHEMAS_FRONTEND: dict[str, type[BaseModel]] = {
     "afficher_tableau_import_beneficiaires": PayloadImportBeneficiaires,
     "afficher_indicateurs": PayloadIndicateurs,
     "generer_dashboard": PayloadDashboard,
-    "generateSandboxedUi": PayloadSandboxedUi,
 }
 
 

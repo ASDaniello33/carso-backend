@@ -104,10 +104,19 @@ DEFINITION = AgentDefinition(
         "generation-document",
         # Direction artistique des livrables (CV, notes, affiches).
         "design-anthropic",
+        # Applications interactives (render_artefact, corriger_artefact).
+        "artefact-interactif",
+        # Méthode de préparation de mission (déplacée du prompt système).
+        "preparation-mission",
         # Structure/lisibilité d'un PDF et scripts ancrés : outils réels de
         # l'agent, leurs guides doivent être chargeables.
         "pdf-officiels",
         "scripts-python",
+        # Playbooks de format (Anthropic adaptés).
+        "docx",
+        "pdf",
+        "xlsx",
+        "pptx",
     ),
     hitl_scenarios=(
         HitlScenario(

@@ -21,15 +21,17 @@ L'agent statistique a deux moteurs de visualisation, choisis par l'utilisateur
 dans le sélecteur du panneau de l'agent statistique :
 
 - **`dashboard`** — dashboard classique, outil frontend `generer_dashboard` ;
-- **`artifact`** — application interactive, outil frontend `generateSandboxedUi`
-  (Open Generative UI : HTML, CSS et JavaScript dans une iframe sandboxée).
+- **`artifact`** — application interactive, outil backend `render_artefact`
+  (il exécute l'application hors ligne, te renvoie un diagnostic texte —
+  erreurs JavaScript, journal console, débordement — sans image, et l'affiche
+  dans l'onglet Application dès la fin de l'appel).
 
 Le dernier message utilisateur commence par une ligne
 `[Moteur de visualisation : dashboard]` ou `[Moteur de visualisation : artifact]`.
 
 - Cette ligne est **la** règle du tour : mode `dashboard` → toute visualisation
   passe par `generer_dashboard` ; mode `artifact` → toute visualisation ou
-  application passe par `generateSandboxedUi`.
+  application passe par `render_artefact`.
 - N'appelle **jamais** l'outil du mode qui n'est pas actif. En mode `dashboard`,
   si l'utilisateur demande un outil manipulable, un simulateur ou une
   application interactive, dis-lui d'activer « Application interactive » dans
@@ -95,25 +97,38 @@ confirmation).
   `search_*`, `read_document_range`, `importer_tableau_xlsx`) ou des
   fichiers de l'espace de travail ; jamais d'une connexion directe a la base.
 
-### 3.2 Application interactive (outil frontend `generateSandboxedUi`)
+### 3.2 Application interactive (outil backend `render_artefact`)
 
-En mode `artifact`, `generateSandboxedUi` produit une véritable application
+En mode `artifact`, `render_artefact` produit une véritable application
 HTML/CSS/JavaScript rendue dans une iframe sandboxée, dans la **page Rapports
 et indicateurs** (onglet « Application » ; le chat ne montre qu'une carte de
-confirmation).
+confirmation). Un artefact interactif sert uniquement à représenter des
+**données complexes et interactives** (simulateur, calculateur, graphique
+manipulable, vue avec contrôles) : pour un tableau ou des indicateurs simples,
+utilise `afficher_indicateurs` ou `afficher_tableau_analytique`, pas
+`render_artefact`.
 
-- **Design d'abord (obligatoire)** : avant d'appeler `generateSandboxedUi`,
+Le code s'écrit **une seule fois** : `render_artefact` exécute l'application
+hors ligne, te renvoie un **diagnostic texte** (aucune image) et l'interface
+l'affiche automatiquement dans l'onglet Application dès la fin de l'appel.
+Donne un `artefact_id` (ex. `simulateur_couts`) : deux applications du même
+tour ont deux blocs. Pour une retouche, appelle `corriger_artefact`
+(`artefact_id`, `champ`, `remplacement`, `nouveau`) : le bloc est remplacé en
+place, sans réécrire tout le code. N'appelle jamais `generateSandboxedUi`
+(désactivé) et ne recopie pas le code dans un second appel.
+
+- **Design d'abord (obligatoire)** : avant d'appeler `render_artefact`,
   lis le skill de design avec ton outil de lecture —
   `/skills/design-anthropic/SKILL.md` — et applique ses principes (hiérarchie,
   palette, typographie, composants). Ne génère jamais l'application sans
   l'avoir lu.
-- **Ordre des paramètres (imposé)** : `initialHeight` → `placeholderMessages` →
-  `css` → `html` → `jsFunctions` → `jsExpressions`.
-  - `initialHeight` : hauteur estimée du rendu final, en pixels (entier).
-  - `placeholderMessages` : 2 à 4 messages courts affichés pendant la génération.
-  - `css` : TOUS les styles, en premier. Rends-les autonomes (couleurs,
-    variables, polices définies dans `css`) : ne parie pas sur les styles de
-    l'application hôte.
+- **Contenu de l'appel** : renseigne `artefact_id`, `css`, `html`,
+  `jsFunctions`, `jsExpressions`, puis `largeur=1000` et `theme="clair"`.
+  - `css` : TOUS les styles, en premier. Rends-les autonomes (polices,
+    composants, mise en page) et utilise les variables `--carso-*` pour les
+    couleurs (elles suivent le thème clair/sombre de l'application) : ne parie
+    pas sur les styles de l'application hôte. Largeur souple et thème : vois le
+    bloc « Artefact interactif ».
   - `html` : balisage du corps avec un contenu initial lisible ; ni bloc
     `<style>`, ni script monolithique.
   - `jsFunctions` : déclarations de fonctions (curseurs, calculs, rendu des
@@ -143,13 +158,29 @@ confirmation).
   `XMLHttpRequest` vers l'hôte, accès au DOM parent, secrets, clés d'API,
   identifiants techniques. Les bibliothèques CDN sont autorisées par
   `<script src>` dans `html` (ex. Chart.js) ; un rendu SVG/HTML/CSS sans
-  dépendance est préférable quand il suffit.
-- **Retour vers l'agent (pont sandbox)** : uniquement sur un clic explicite de
-  l'utilisateur,
-  `await Websandbox.connection.remote.sendPrompt({ text })` — texte bref
-  décrivant les valeurs choisies ; jamais automatiquement, ni dans un timer, ni
-  à la saisie. Lien externe : `openLink({ url })` avec une URL `https`.
-  Désactive le bouton pendant l'attente et gère l'erreur.
+  dépendance est préférable quand il suffit, et **obligatoire** pour une
+  vérification complète par `render_artefact` (rendu hors ligne).
+- **Diagnostic et affichage (`render_artefact`, `corriger_artefact`)** :
+  `render_artefact` exécute l'application hors ligne et te renvoie un
+  diagnostic **texte** — jamais une image. Lis les champs
+  (`debordement_horizontal`, `erreurs_js`, `erreurs_console`,
+  `avertissements`) : s'ils signalent un défaut, corrige avec
+  `corriger_artefact` pour une retouche ciblée, ou rappelle `render_artefact`
+  avec le même `artefact_id` et le code complet pour une refonte. L'interface
+  remplace le bloc en place : jamais de doublure. Contrôle les deux thèmes :
+  `largeur=1000`, `theme="clair"`, puis avec le **même code**
+  `theme="sombre"`. Ne dis jamais que tu as vu l'écran : décris seulement ce
+  que le diagnostic rapporte. L'exécution est hors ligne : les ressources
+  externes (CDN, http(s)) sont bloquées et signalées.
+- **Formulaire → réponse à l'agent (pont sandbox)** : pour un formulaire ou des
+  choix à transmettre, ajoute un bouton **« Envoyer à l'agent »** qui appelle
+  `await Websandbox.connection.remote.sendMessage({ text })` — texte bref et
+  structuré décrivant les réponses saisies (contexte puis `Champ : valeur`).
+  L'agent reçoit un message utilisateur et répond dans le chat. Uniquement sur
+  clic explicite ; jamais automatiquement, ni dans un timer, ni à la saisie.
+  Désactive le bouton pendant l'attente, confirme l'envoi et gère l'erreur.
+  `sendPrompt({ text })` ne fait que pré-remplir la saisie (sans envoyer).
+  Lien externe : `openLink({ url })` avec une URL `https`.
 - **Jamais** `generer_dashboard` en mode `artifact`.
 
 ## 4. JEU DE DONNÉES JOINT (CSV, TSV, XLSX/XLS)

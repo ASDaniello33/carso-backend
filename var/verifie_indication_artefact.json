@@ -1,0 +1,36 @@
+{
+  "1_indication_generation_vue": true,
+  "1_texte_generation": "Génération de l'artefact…",
+  "1_bloc_affiche": true,
+  "1_indication_encore_la": 0,
+  "2_indication_correction_vue": true,
+  "2_texte_correction": "Correction de l'artefact…",
+  "2_indication_encore_la": 0,
+  "journal_indications": [
+    {
+      "action": "generation",
+      "texte": "Génération de l'artefact…",
+      "apparue": 1798107415403,
+      "disparue": 1798107417211
+    },
+    {
+      "action": "correction",
+      "texte": "Correction de l'artefact…",
+      "apparue": 1798107443138,
+      "disparue": 1798107444389
+    }
+  ],
+  "persiste": {
+    "nb": 8,
+    "roles": [
+      "user",
+      "assistant",
+      "activity",
+      "assistant",
+      "tool",
+      "user",
+      "assistant",
+      "tool"
+    ]
+  }
+}

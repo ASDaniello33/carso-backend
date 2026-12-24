@@ -7,10 +7,11 @@ Ce qui doit rester vrai :
    utilisateur seulement ; sans choix, le payload est inchangé (défaut :
    dashboard classique) ;
 2. les lignes d'un tour antérieur ne font plus foi (un seul moteur par tour) ;
-3. le catalogue frontend expose ``generateSandboxedUi`` à l'agent statistique
-   seul, avec son schéma réel et la sentinelle « Forwarded to client » ;
+3. ``generateSandboxedUi`` n'est plus déclaré : l'artefact passe par l'outil
+   backend ``render_artefact`` (rendu, vérifié, puis affiché par l'interface) ;
 4. le prompt de l'agent statistique nomme les deux moteurs et l'ordre imposé
-   des paramètres de ``generateSandboxedUi``.
+   des paramètres de ``render_artefact`` ; tous les prompts limitent
+   l'artefact aux données complexes et interactives.
 """
 
 from __future__ import annotations
@@ -21,14 +22,15 @@ from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage
 
+from app.agents.catalogue import AGENT_DEFINITIONS
 from app.agents.frontend_tools_catalogue import (
     AGENT_STATISTIQUE,
     OUTILS_FRONTEND,
     SCHEMAS_FRONTEND,
+    TOUS_LES_AGENTS_UI,
     noms_pour_agent,
     outils_pour_agent,
 )
-from app.agents.frontend_tools_middleware import SENTINELLE_FRONTEND, stub_frontend_langchain
 from app.agents.mode_visualisation import (
     DESCRIPTION_MODE,
     MODE_ARTIFACT,
@@ -236,64 +238,124 @@ def test_middleware_nettoie_la_requete_modele() -> None:
 # --- Catalogue frontend et outillage ----------------------------------------
 
 
-def test_generate_sandboxed_ui_reserve_a_l_agent_statistique() -> None:
-    assert "generateSandboxedUi" in noms_pour_agent(AGENT_STATISTIQUE)
-    autres = [outil for outil in OUTILS_FRONTEND if outil.name == "generateSandboxedUi"]
-    assert len(autres) == 1
-    assert autres[0].agents == frozenset({AGENT_STATISTIQUE})
-    assert "generateSandboxedUi" not in {outil.name for outil in outils_pour_agent("agent_rh")}
+def test_artefact_n_est_plus_un_outil_frontend() -> None:
+    """L'artefact passe par l'outil backend ``render_artefact`` uniquement.
+
+    L'ancien outil frontend ``generateSandboxedUi`` n'est plus déclaré au
+    modèle : le code s'écrit une seule fois (rendu, vérifié, puis affiché).
+    """
+    assert all(outil.name != "generateSandboxedUi" for outil in OUTILS_FRONTEND)
+    assert "generateSandboxedUi" not in SCHEMAS_FRONTEND
+    for definition in AGENT_DEFINITIONS:
+        noms = noms_pour_agent(definition.agent_id)
+        assert "generateSandboxedUi" not in noms, definition.agent_id
+        assert "generateSandboxedUi" not in {
+            outil.name for outil in outils_pour_agent(definition.agent_id)
+        }, definition.agent_id
+        assert "render_artefact" in definition.allowed_tools(), definition.agent_id
+    assert "generateSandboxedUi" not in noms_pour_agent(AGENT_STATISTIQUE)
+    assert TOUS_LES_AGENTS_UI  # les six agents UI restent la surface de l'artefact
 
 
-def test_generate_sandboxed_ui_a_son_schema_reel() -> None:
-    schema = SCHEMAS_FRONTEND["generateSandboxedUi"]
-    assert schema is not None
+def test_render_artefact_a_son_schema_reel() -> None:
+    from app.tools.artefact import RenderArtefactInput, build_render_artefact_tool
+
+    outil = build_render_artefact_tool()
+    schema = outil.input_schema
+    assert schema is RenderArtefactInput
     champs = schema.model_fields
-    attendus = {
-        "initialHeight",
-        "placeholderMessages",
-        "css",
-        "html",
-        "jsFunctions",
-        "jsExpressions",
-    }
+    attendus = {"css", "html", "jsFunctions", "jsExpressions", "largeur", "theme"}
     assert attendus <= set(champs)
     valide = schema.model_validate(
         {
-            "initialHeight": 520,
-            "placeholderMessages": ["Calcul en cours"],
-            "css": ".carte { color: #111; }",
+            "css": ".carte { color: var(--carso-texte); }",
             "html": '<div class="carte"><input type="range" id="prix"></div>',
             "jsFunctions": "function recalculer() {}",
             "jsExpressions": ["recalculer()"],
+            "largeur": 1000,
+            "theme": "sombre",
         }
     )
-    assert valide.initialHeight == 520
+    assert valide.largeur == 1000
+    assert valide.theme == "sombre"
     assert valide.jsExpressions == ["recalculer()"]
-
-
-def test_generate_sandboxed_ui_renvoie_la_sentinelle() -> None:
-    outil = next(o for o in OUTILS_FRONTEND if o.name == "generateSandboxedUi")
-    projection = stub_frontend_langchain(outil.name, outil.description)
-    assert projection.handler({}) == SENTINELLE_FRONTEND
 
 
 def test_prompt_statistique_nomme_les_deux_moteurs_et_l_ordre() -> None:
     prompt = STATISTIQUE_SYSTEM_PROMPT
     assert "generer_dashboard" in prompt
-    assert "generateSandboxedUi" in prompt
-    ordre = [
-        "initialHeight",
-        "placeholderMessages",
-        "css",
-        "html",
-        "jsFunctions",
-        "jsExpressions",
-    ]
-    positions = [prompt.index(champ) for champ in ordre]
+    assert "render_artefact" in prompt
+    section = prompt.index("### 3.2 Application interactive")
+    extrait = prompt[section:]
+    ordre = ["`css`", "`html`", "`jsFunctions`", "`jsExpressions`"]
+    positions = [extrait.index(champ) for champ in ordre]
     assert positions == sorted(positions)
     assert "[Moteur de visualisation : dashboard]" in prompt
     assert "[Moteur de visualisation : artifact]" in prompt
     # Le skill de design est lu avant toute application interactive (INC-196).
     assert "/skills/design-anthropic/SKILL.md" in prompt
-    section = prompt.index("### 3.2 Application interactive")
     assert section < prompt.index("/skills/design-anthropic/SKILL.md")
+
+
+def test_tous_les_prompts_limitent_l_artefact_aux_donnees_complexes_et_interactives() -> None:
+    """Tous les agents peuvent générer un artefact, mais pas pour du simple.
+
+    L'artefact interactif représente des données complexes et interactives ;
+    un tableau, une liste ou un texte simple garde son outil d'affichage dédié.
+    Le skill de design est lu avant l'appel.
+    """
+    from pathlib import Path
+
+    prompts = Path(__file__).resolve().parents[1] / "app" / "agents" / "prompts"
+    for nom in (
+        "agent_statistique.md",
+        "agent_generateur_offre.md",
+        "agent_assistant_formateur.md",
+        "agent_personnel.md",
+        "agent_rh.md",
+        "agent_generaliste_readonly.md",
+    ):
+        texte = (prompts / nom).read_text(encoding="utf-8")
+        assert "render_artefact" in texte, nom
+        assert "données complexes et interactives" in texte, nom
+        assert "/skills/design-anthropic/SKILL.md" in texte, nom
+
+
+def test_bloc_artefact_interactif_injecte_pour_tous_les_agents_ui() -> None:
+    """Le bloc « Artefact interactif » (largeur, thème) suit l'outil réel.
+
+    Injecté à chaque agent qui possède ``generateSandboxedUi`` ; absent d'un
+    agent sans cet outil (aucun mode d'emploi d'outil inexistant).
+    """
+    from app.agents.base import AgentDefinition
+    from app.agents.harness import build_system_prompt
+    from app.agents.prompt import BLOC_ARTEFACT_INTERACTIF
+    from app.tools.permissions import PermissionPolicy
+
+    assert "--carso-fond" in BLOC_ARTEFACT_INTERACTIF
+    assert "overflow-x: auto" in BLOC_ARTEFACT_INTERACTIF
+    assert "sendMessage" in BLOC_ARTEFACT_INTERACTIF
+    assert "Envoyer à l'agent" in BLOC_ARTEFACT_INTERACTIF
+    for definition in AGENT_DEFINITIONS:
+        prompt = build_system_prompt(definition)
+        assert BLOC_ARTEFACT_INTERACTIF.strip() in prompt, definition.agent_id
+    sans_outil = AgentDefinition(
+        agent_id="agent_sans_artefact",
+        display_name="Agent sans artefact",
+        description="test",
+        policy=PermissionPolicy(allowed_capabilities=frozenset({"c"})),
+        tools=(),
+    )
+    assert BLOC_ARTEFACT_INTERACTIF.strip() not in build_system_prompt(sans_outil)
+
+
+def test_outil_artifact_documente_le_retour_formulaire_et_l_affichage() -> None:
+    """Le bloc documente le retour formulaire ; l'outil, l'affichage unique."""
+    from app.agents.prompt import BLOC_ARTEFACT_INTERACTIF
+    from app.tools.artefact import build_render_artefact_tool
+
+    assert "sendMessage" in BLOC_ARTEFACT_INTERACTIF
+    assert "Envoyer à l'agent" in BLOC_ARTEFACT_INTERACTIF
+    description = build_render_artefact_tool().description or ""
+    assert "UNE SEULE FOIS" in description
+    assert "affiche" in description.lower()

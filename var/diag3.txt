@@ -1,0 +1,30 @@
+URL: http://127.0.0.1:3000/connexion?
+reqs: []
+msgs: ["error: WebSocket connection to 'ws://127.0.0.1:3000/_next/hmr?id=ixGx5S34ZodotQL_I6DKl' failed: Error during WebSocket handshake: net::ERR_INVALID_HTTP_RESPONSE", "error: WebSocket connection to 'ws://127.0.0.1:3000/_next/hmr?id=ixGx5S34ZodotQL_I6DKl' failed: Error during WebSocket handshake: net::ERR_INVALID_HTTP_RESPONSE", "error: WebSocket connection to 'ws://127.0.0.1:3000/_next/hmr?id=ixGx5S34ZodotQL_I6DKl' failed: Error during WebSocket handshake: net::ERR_INVALID_HTTP_RESPONSE", "error: WebSocket connection to 'ws://127.0.0.1:3000/_next/hmr?id=ixGx5S34ZodotQL_I6DKl' failed: Error during WebSocket handshake: net::ERR_INVALID_HTTP_RESPONSE", "error: WebSocket connection to 'ws://127.0.0.1:3000/_next/hmr?id=ixGx5S34ZodotQL_I6DKl' failed: Error during WebSocket handshake: net::ERR_INVALID_HTTP_RESPONSE", "error: WebSocket connection to 'ws://127.0.0.1:3000/_next/hmr?id=ixGx5S34ZodotQL_I6DKl' failed: Error during WebSocket handshake: net::ERR_INVALID_HTTP_RESPONSE"]
+storage: []
+body: CARSO AI
+Accueil
+
+Accès
+
+Connexion
+
+Accédez à votre espace de travail CARSO AI.
+
+Email
+Mot de passe
+Mot de passe oublié
+Se connecter
+
+Pas encore de compte ? Créer un compte
+
+Espace interne
+
+Un seul dossier, de l’appel à la session.
+
+Appels et lots
+Le document reçu, la lecture proposée, les lots retenus.
+Offres
+Une offre par lot, technique, financière ou autre.
+Missions
+Le lieu, l'équipe et le rôle

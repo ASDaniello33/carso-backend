@@ -23,6 +23,12 @@ SKILLS_ATTENDUS: dict[str, str] = {
     "importer_tableau_xlsx": "xlsx-officiels",
     "remplir_modele": "docx-officiels",
     "generer_affiche": "design-anthropic",
+    # Applications interactives : méthode dans un skill dédié (exigence de
+    # recette : le design et les interactions ne se devinent pas).
+    "render_artefact": "artefact-interactif",
+    "corriger_artefact": "artefact-interactif",
+    # Chaîne « modèle d'une organisation » : méthode déplacée du bloc de prompt.
+    "copier_modele_document": "modele-organisation",
 }
 
 

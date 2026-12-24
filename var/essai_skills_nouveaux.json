@@ -1,0 +1,46 @@
+{
+  "1_artefact_bouton": {
+    "artefact_apparu": true,
+    "run_termine": true,
+    "boutons": [
+      {
+        "texte": "Afficher le récapitulatif",
+        "visible": true,
+        "desactive": false
+      },
+      {
+        "texte": "Masquer le récapitulatif",
+        "visible": true,
+        "desactive": false
+      }
+    ],
+    "texte_avant": "Suivi des présences Session de formation : récapitulatif des participants Afficher le récapitulatif Masquer le récapitulatif",
+    "texte_apres_afficher": "Suivi des présences Session de formation : récapitulatif des participants Afficher le récapitulatif Masquer le récapitulatif 12 présents sur 12",
+    "texte_apres_masquer": "Suivi des présences Session de formation : récapitulatif des participants Afficher le récapitulatif Masquer le récapitulatif",
+    "cache_au_depart": true,
+    "affiche_au_clic": true,
+    "masque_au_second_clic": true,
+    "changement_visible": true,
+    "bouton_ok": true,
+    "reponse_agent": "read file read_file Terminé L'application « Suivi des présences » est affichée ci-dessus : le bouton Afficher le récapitulatif révèle « 12 présents sur 12 » et le bouton Masquer le récapitulatif le cache à nouveau, sans aucune erreur JavaScript."
+  },
+  "2_preparation_mission": {
+    "run_termine": true,
+    "nb_messages_nouveaux": 5,
+    "longueur_reponse": 6486,
+    "longueur_plus_long_message": 6154,
+    "mots_cles_presents": [
+      "objectif",
+      "activit",
+      "logistique",
+      "budget",
+      "risque",
+      "checklist",
+      "document"
+    ],
+    "extrait_debut": "read file read_file Terminé read file read_file Terminé Mission SST : Antananarivo Lieu de la mission de formation SST, 12 et 13 janvier 2027. + − Leaflet | © contributeurs OpenStreetMap Fond Plan Satellite LÉGENDE Lieu d'exécution Mission, organisation ou lot Déplacement des formateurs : Paris → Antananarivo Recherche des lieux… Plan de préparation : Mission « Sauveteur Secouriste du Travail » (SST) A. Synthèse de la mission Élément Détail Intitulé Formation Sauveteur Secouriste du Travail (SST) Lieu Antananarivo, Madagascar (salle à confirmer) Dates 12 et 13 janvier 2027 (2 jours) Participants 12 Formateurs 2, venant de Paris Statut Plan de préparation indicatif, aucune donnée enregistrée Objectif : former 12 participants au SST (initiation ou recyclage à confirmer), avec délivrance des certificats en fin de session. B. Analyse des besoins Pédagogique : salle de 30 m² minimum, matériel de démonstration (mannequins de réanimation, défibrillateur d'entraînement, trousses de secours), supports de cours. Humaine : 2 formateurs certifiés SST, 1 coordinateur local CARSO, 1 appui logistique. Contrainte majeure : arrivée des formateurs depuis Paris (vol long courrier, décalage horaire +2 h, durée de vol environ 11 h sans escale ou plus avec escale). Prévoir une arrivée au plus tard le 10 ou 11 janvier pour la récupération et la préparation de salle. C. Plan opérationnel N° Activité Responsable Date prévue Résultat attendu 1 Réservation vols Paris–Tana (aller 10-11/01, retour 14-15/01) Coordinateur Dès maintenant Billets confirmés 2 Réservation salle + hébergement formateurs Coordinateur Dès maintenant Salle et chambres réservées 3 Confirmation liste des 12 participants Responsable mission Avant le 05/01/2027 Liste validée 4 Expédition/préparation du matériel pédagogique Formateurs + logistique Avant le 08/01 Matériel sur site 5 Arrivée formateurs, installation, répétition Formateurs 11/01/2027 Salle prête 6 Jour 1 de formation Formateurs 12/01/2027 Module 1 réalisé 7 Jour",
+    "extrait_fin": " disponibilités vérifiées Vols et hébergement confirmés Salle confirmée avec équipement Participants confirmés Matériel pédagogique prêt Budget validé par le responsable Documents administratifs complets K. Recommandations finales Réserver les vols immédiatement : c'est le poste le plus contraint (janvier = haute saison, prix croissants). Arrivée des formateurs le 11 janvier au plus tard. Confirmer la nature de la formation (initiale MAC ou recyclage MAC) : cela change la durée, le programme et les prérequis des participants. Me donner l'identifiant de la mission si tu veux que je vérifie les disponibilités réelles des formateurs du vivier et que je rattache les documents produits à la fiche mission. Ce plan est une proposition de préparation : aucune donnée n'a été enregistrée dans CARSO."
+  },
+  "ok": true,
+  "erreurs_console": []
+}

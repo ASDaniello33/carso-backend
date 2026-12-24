@@ -15,6 +15,7 @@ refusé explicitement (jamais un accès silencieux au reste de l'arborescence).
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -33,6 +34,10 @@ from deepagents.backends.protocol import (
 )
 
 from app.agents.registre_skills import SOURCE_SKILLS
+
+# Journal d'audit : prouve quel skill l'agent a réellement lu pendant un run
+# (la liste des skills déclarés est chargée par le middleware, pas ce read).
+_logger = logging.getLogger(__name__)
 
 _LECTURE_SEULE = (
     "Les skills sont en lecture seule : ils documentent des recettes, "
@@ -133,7 +138,10 @@ class BackendSkills(BackendProtocol):
     def read(self, file_path: str, offset: int = 0, limit: int = 2000) -> ReadResult:
         base, reste = self._base(file_path)
         if base is None:
+            _logger.warning("lecture skill refusée : %s", file_path)
             return ReadResult(error=self._inconnu(file_path))
+        nom, _ = self._decouper(file_path)
+        _logger.info("lecture skill : %s%s", f"{SOURCE_SKILLS}{nom}", reste)
         return base.read(reste, offset=offset, limit=limit)
 
     def download_files(self, paths: list[str]) -> list[FileDownloadResponse]:

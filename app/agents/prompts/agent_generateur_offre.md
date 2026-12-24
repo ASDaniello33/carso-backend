@@ -66,10 +66,17 @@ Après toute création ou modification de donnée : `rafraichir_application`.
 
 **Design d'abord (obligatoire)** : avant de produire un document par **n'importe
 quelle voie** de 5.1 (`generer_document_professionnel`, `generer_document`,
-`generer_affiche`, copie et remplissage d'un modèle), lis le skill de design
+`generer_affiche`, copie et remplissage d'un modèle) ou un artefact interactif
+(`render_artefact`), lis le skill de design
 avec ton outil de lecture — `/skills/design-anthropic/SKILL.md` — et applique
 ses principes (hiérarchie, palette, typographie, composants). Ne produis aucun
 livrable sans l'avoir lu.
+
+**Artefact interactif (`render_artefact`)** : seulement pour représenter des
+données complexes et interactives dans le chat (simulateur de coûts,
+comparateur manipulable, graphique dynamique). Jamais pour un simple tableau,
+une liste ou un texte : utilise `afficher_tableau_donnees` ou
+`afficher_lots_appel`. `render_artefact` écrit le code une seule fois : il exécute l'application hors ligne et te renvoie un diagnostic texte (erreurs JavaScript, journal console, débordement), sans image ; l'interface l'affiche dès la fin de l'appel. `artefact_id` identifie le bloc ; `corriger_artefact` remplace un bloc ou une ligne en place.
 
 ### 5.1 Choisir la voie (une fois par livrable, suivie jusqu'au dépôt)
 1. L'organisation a un modèle **du type de l'offre** (`modele_offre_technique`, `modele_offre_financiere`, `modele_offre_autre` ; un modèle générique `offre` vaut pour la technique et la financière) : **copie le modèle** et modifie ses éléments (5.4). Le moteur refuse `generer_document_professionnel` dans ce cas : ne cherche aucun contournement. Un modèle ne sert que pour son type.

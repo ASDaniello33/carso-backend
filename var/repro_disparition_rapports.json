@@ -1,0 +1,111 @@
+{
+  "1_onglet_application_pret": true,
+  "2_apres_run": {
+    "url": "/rapports",
+    "onglets": [
+      {
+        "nom": "Vue d'ensemble",
+        "desactive": false
+      },
+      {
+        "nom": "Généré par l'agent",
+        "desactive": true
+      },
+      {
+        "nom": "Application",
+        "desactive": false
+      }
+    ],
+    "ongletApplicationActif": true,
+    "ongletSelectionne": "Application",
+    "iframes": 1,
+    "texteIframe": "",
+    "panneauOuvert": true,
+    "persiste": {
+      "agent_statistique": {
+        "nb": 4,
+        "roles": [
+          "user",
+          "assistant",
+          "tool",
+          "activity"
+        ],
+        "activites": [
+          "rendu-repro_rapports-activity"
+        ]
+      }
+    }
+  },
+  "3_apres_reload_panneau_ferme": {
+    "url": "/rapports",
+    "onglets": [
+      {
+        "nom": "Vue d'ensemble",
+        "desactive": false
+      },
+      {
+        "nom": "Généré par l'agent",
+        "desactive": true
+      },
+      {
+        "nom": "Application",
+        "desactive": false
+      }
+    ],
+    "ongletApplicationActif": true,
+    "ongletSelectionne": "Application",
+    "iframes": 1,
+    "texteIframe": "",
+    "panneauOuvert": false,
+    "persiste": {
+      "agent_statistique": {
+        "nb": 4,
+        "roles": [
+          "user",
+          "assistant",
+          "tool",
+          "activity"
+        ],
+        "activites": [
+          "rendu-repro_rapports-activity"
+        ]
+      }
+    }
+  },
+  "4_apres_ouverture_panneau": {
+    "url": "/rapports",
+    "onglets": [
+      {
+        "nom": "Vue d'ensemble",
+        "desactive": false
+      },
+      {
+        "nom": "Généré par l'agent",
+        "desactive": true
+      },
+      {
+        "nom": "Application",
+        "desactive": false
+      }
+    ],
+    "ongletApplicationActif": true,
+    "ongletSelectionne": "Application",
+    "iframes": 1,
+    "texteIframe": "",
+    "panneauOuvert": false,
+    "persiste": {
+      "agent_statistique": {
+        "nb": 4,
+        "roles": [
+          "user",
+          "assistant",
+          "tool",
+          "activity"
+        ],
+        "activites": [
+          "rendu-repro_rapports-activity"
+        ]
+      }
+    }
+  }
+}

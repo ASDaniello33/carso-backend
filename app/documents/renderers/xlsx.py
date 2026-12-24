@@ -498,6 +498,13 @@ def ecrire_tableau(
             and not total
         )
         for placee in rangees:
+            fond = fond_cellule(
+                placee.cellule,
+                en_entete=en_entete,
+                total=total,
+                alternance=alternance,
+                tokens=tokens,
+            )
             redacteur.ecrire(
                 ligne,
                 colonne_depart + placee.colonne,
@@ -506,15 +513,13 @@ def ecrire_tableau(
                     placee.cellule, en_entete=en_entete, total=total, tokens=tokens
                 ),
                 couleur=couleur_cellule(
-                    placee.cellule, en_entete=en_entete, style=style, tokens=tokens
-                ),
-                fond=fond_cellule(
                     placee.cellule,
                     en_entete=en_entete,
-                    total=total,
-                    alternance=alternance,
+                    style=style,
                     tokens=tokens,
+                    fond=fond,
                 ),
+                fond=fond,
                 taille_pt=placee.cellule.taille_pt or tokens.taille_pt,
                 alignement=alignement_cellule(placee.cellule, bloc.alignements, placee.colonne),
                 bordures=tokens.bordure_couleur if tokens.bordures else None,

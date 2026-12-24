@@ -1,0 +1,50 @@
+{
+  "formulaire_avant": "Nom complet\nType de congé\nAnnuel\nMaladie\nExceptionnel\nDate de début\nNombre de jours : 1\nTélétravail souhaité\nEnvoyer à l'agent",
+  "controles": {
+    "textes": 1,
+    "listes": 1,
+    "dates": 1,
+    "curseurs": 1,
+    "cases": 1,
+    "boutons": [
+      "Envoyer à l'agent"
+    ]
+  },
+  "valeurs_saisies": {
+    "nom": "Rakoto Jean",
+    "type": "Maladie",
+    "debut": "2026-12-24",
+    "jours": "5",
+    "teletravail": true
+  },
+  "avant": {
+    "messages_user": 1,
+    "messages_agent": 2,
+    "requetes_agui": 1
+  },
+  "clic": {
+    "trouve": true,
+    "texte_avant": "Envoyer à l'agent",
+    "texte_apres": "Envoyer à l'agent",
+    "desactive": false
+  },
+  "message_utilisateur": "Réponse au formulaire : demande de congé\nNom complet : Rakoto Jean\nType de congé : Maladie\nDate de début : 2026-12-24\nNombre de jours : 5\nTélétravail souhaité : oui",
+  "message_utilisateur_ok": true,
+  "messages_user_apres_envoi": 2,
+  "formulaire_apres": "Nom complet\nType de congé\nAnnuel\nMaladie\nExceptionnel\nDate de début\nNombre de jours : 5\nTélétravail souhaité\nEnvoyer à l'agent\nRéponse envoyée à l'agent.",
+  "confirmation": true,
+  "reponse_agent_ok": true,
+  "reponse_agent": "J'ai bien reçu la demande de congé transmise depuis le formulaire :\n\nChamp\tValeur\nNom complet\tRakoto Jean\nType de congé\tMaladie\nDate de début\t2026-12-24\nNombre de jours\t5 (jusqu'au 2026-12-28)\nTélétravail souhaité\tOui\n\nPoint de blocage : j'ai cherché « Rakoto Jean » dans le vivier CARSO et aucune personne de ce nom n'y est enregistrée. Les recherches « Rakoto » et « Jean » ne renvoient que Voahangy Rakotomalala et Jaque Jean, qui ne correspondent pas.\n\nJe ne peux donc pas rattacher cette demande à une fiche existante, ni vérifier une disponibilité ou enregistrer une absence pour une personne inconnue du vivier.",
+  "messages_agent_apres": 5,
+  "requetes_agui_avant": 1,
+  "requetes_agui_apres": 2,
+  "nouveaux_runs": [
+    {
+      "url": "http://127.0.0.1:8010/api/v1/agui/agent_rh",
+      "debut": 1798015502.6772466
+    }
+  ],
+  "duree_generation_s": 17.4,
+  "erreurs_console": [],
+  "ok": true
+}

@@ -177,17 +177,15 @@ def _lire_image(ctx: Any, payload: dict[str, Any]) -> dict[str, Any]:
     dans le résultat du tool — le pont LangChain la transforme en contenu
     multimodal (``app/tools/base``).
 
-    **Toujours actif** (constat 09/11) : l'outil ne refuse plus quand
-    ``AGENT_VISION=false``. Il rend l'image et sa valeur base64 dans
-    ``images[]``, et joint dans ``vision_activee``/``message`` la vérité sur
-    ce qui est réellement transmis. Un refus dur privait l'utilisateur de
-    l'image alors que le contenu est disponible et borné au compte ; le
-    mensonge silencieux, lui, est écarté par le message. Le base64 ne
-    voyage jamais en texte JSON — il part en bloc ``image_url``, sinon il
-    consommerait des centaines de milliers de tokens.
+    **Toujours actif, sans réglage de vision** : l'outil rend l'image et sa
+    valeur base64 dans ``images[]``. Si le modèle n'accepte pas les images, le
+    fournisseur refuse la requête et ``app/agents/vision_auto.py`` rejoue le
+    tour sans l'image, avec un texte qui le dit au modèle (aucune description
+    inventée, INC-144). Le base64 ne voyage jamais en texte JSON — il part en
+    bloc ``image_url``, sinon il consommerait des centaines de milliers de
+    tokens.
     """
     ctx.policy.require(ctx.identite.agent_id, "document_read")
-    from app.core.config import get_settings
     from app.documents.images import preparer_image
 
     document_id = ctx.uuid(payload["document_id"], "document_id")
@@ -202,25 +200,15 @@ def _lire_image(ctx: Any, payload: dict[str, Any]) -> dict[str, Any]:
         )
     _nom_fichier, chemin = service.telecharger(document_id)
     image = preparer_image(chemin, mime_type=mime)
-    # Déclaratif, jamais deviné : le provider peut accepter la requête et
-    # ignorer l'image (constat du 08/11, carré rouge décrit « Inconnue »).
-    vision_activee = get_settings().agent_vision
     message = (
         "Image fournie pour observation directe : décris ce que tu "
         "vois et lis ce qui est réellement lisible. Une valeur floue "
-        "se signale comme incertaine, elle ne se devine pas."
+        "se signale comme incertaine, elle ne se devine pas. Si tu ne "
+        "reçois aucune image, appuie-toi sur la fiche seulement et ne "
+        "décris pas le contenu de mémoire."
     )
     if image.transformee:
         message += " L'image a été réduite : un petit texte peut avoir perdu en netteté."
-    if not vision_activee:
-        message += (
-            " Attention : la vision du modèle est désactivée "
-            "(AGENT_VISION=false). L'image et sa valeur base64 sont "
-            "fournies, mais tu ne peux pas te fier à ce que tu crois "
-            "voir : ne décris jamais son contenu de mémoire, et indique "
-            "à l'utilisateur que la lecture visuelle demande un modèle "
-            "multimodal avec AGENT_VISION=true."
-        )
     return {
         "document_id": str(document.id),
         "nom": document.nom,
@@ -231,7 +219,6 @@ def _lire_image(ctx: Any, payload: dict[str, Any]) -> dict[str, Any]:
         "taille_octets": image.octets,
         "chemin_absolu": _chemin_absolu(chemin),
         "reduite": image.transformee,
-        "vision_activee": vision_activee,
         "message": message,
         "images": [
             {

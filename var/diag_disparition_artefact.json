@@ -1,0 +1,149 @@
+{
+  "jeton_par_api": true,
+  "url_apres_connexion": "http://localhost:3000/missions",
+  "1_run_fini": true,
+  "1_apres_run": {
+    "blocs": 1,
+    "persiste": {
+      "agent_rh": {
+        "fil": "58b54e36-747b-430f-afd7-a14930fdae6b",
+        "nb": 4,
+        "roles": [
+          "user",
+          "assistant",
+          "tool",
+          "activity"
+        ],
+        "activites": [
+          {
+            "id": "rendu-diag-activity",
+            "type": "open-generative-ui",
+            "cles": [
+              "generating",
+              "css",
+              "cssComplete",
+              "html",
+              "htmlComplete",
+              "jsFunctions",
+              "jsFunctionsComplete",
+              "jsExpressions",
+              "jsExpressionsComplete"
+            ],
+            "generating": false,
+            "htmlComplet": true
+          }
+        ]
+      }
+    },
+    "url": "/missions"
+  },
+  "1_affiche": true,
+  "2_chat_ferme": {
+    "blocs": 1,
+    "persiste": {
+      "agent_rh": {
+        "fil": "58b54e36-747b-430f-afd7-a14930fdae6b",
+        "nb": 5,
+        "roles": [
+          "user",
+          "assistant",
+          "activity",
+          "assistant",
+          "tool"
+        ],
+        "activites": [
+          {
+            "id": "rendu-diag-activity",
+            "type": "open-generative-ui",
+            "cles": [
+              "generating",
+              "css",
+              "cssComplete",
+              "html",
+              "htmlComplete",
+              "jsFunctions",
+              "jsFunctionsComplete",
+              "jsExpressions",
+              "jsExpressionsComplete"
+            ],
+            "generating": false,
+            "htmlComplet": true
+          }
+        ]
+      }
+    },
+    "url": "/missions"
+  },
+  "3_chat_reouvert": {
+    "blocs": 1,
+    "persiste": {
+      "agent_rh": {
+        "fil": "58b54e36-747b-430f-afd7-a14930fdae6b",
+        "nb": 5,
+        "roles": [
+          "user",
+          "assistant",
+          "activity",
+          "assistant",
+          "tool"
+        ],
+        "activites": [
+          {
+            "id": "rendu-diag-activity",
+            "type": "open-generative-ui",
+            "cles": [
+              "generating",
+              "css",
+              "cssComplete",
+              "html",
+              "htmlComplete",
+              "jsFunctions",
+              "jsFunctionsComplete",
+              "jsExpressions",
+              "jsExpressionsComplete"
+            ],
+            "generating": false,
+            "htmlComplet": true
+          }
+        ]
+      }
+    },
+    "url": "/missions"
+  },
+  "4_apres_refresh": {
+    "blocs": 1,
+    "persiste": {
+      "agent_rh": {
+        "fil": "58b54e36-747b-430f-afd7-a14930fdae6b",
+        "nb": 5,
+        "roles": [
+          "user",
+          "assistant",
+          "activity",
+          "assistant",
+          "tool"
+        ],
+        "activites": [
+          {
+            "id": "rendu-diag-activity",
+            "type": "open-generative-ui",
+            "cles": [
+              "generating",
+              "css",
+              "cssComplete",
+              "html",
+              "htmlComplete",
+              "jsFunctions",
+              "jsFunctionsComplete",
+              "jsExpressions",
+              "jsExpressionsComplete"
+            ],
+            "generating": false,
+            "htmlComplet": true
+          }
+        ]
+      }
+    },
+    "url": "/missions"
+  }
+}

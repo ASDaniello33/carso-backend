@@ -62,11 +62,35 @@ def tools_documents_pour(
         service_factory=_service,
     )
     autorises = definition.allowed_tools()
-    return tuple(
+    documents = tuple(
         _dans_une_transaction(tool, session_factory)
         for tool in construits
         if tool.name in autorises
     )
+    return documents + tools_artefact_pour(definition)
+
+
+def tools_artefact_pour(definition: AgentDefinition) -> tuple[TypedTool, ...]:
+    """``render_artefact`` pour un agent UI qui génère des artefacts interactifs.
+
+    Le contrat doit déclarer ``render_artefact`` et l'agent doit être un agent
+    UI du catalogue : un agent sans artefact ne reçoit pas un outil qui n'a
+    rien à rendre. Cet outil rend, vérifie ET affiche l'artefact (l'interface
+    réutilise ses arguments après un rendu réussi). Aucune transaction ni
+    session : l'outil ne lit ni n'écrit aucune donnée CARSO.
+    """
+    if "render_artefact" not in definition.allowed_tools():
+        return ()
+    from app.agents.frontend_tools_catalogue import TOUS_LES_AGENTS_UI
+
+    if definition.agent_id not in TOUS_LES_AGENTS_UI:
+        return ()
+    from app.tools.artefact import (
+        build_corriger_artefact_tool,
+        build_render_artefact_tool,
+    )
+
+    return (build_render_artefact_tool(), build_corriger_artefact_tool())
 
 
 def _dans_une_transaction(
@@ -139,4 +163,4 @@ def tools_scripts_pour(
     return (_dans_une_transaction(tool, session_factory),)
 
 
-__all__ = ["tools_documents_pour", "tools_scripts_pour"]
+__all__ = ["tools_artefact_pour", "tools_documents_pour", "tools_scripts_pour"]

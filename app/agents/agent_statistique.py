@@ -77,6 +77,9 @@ DEFINITION = AgentDefinition(
         # Vision : un scan de tableau se lit dans l'image, pas dans un texte
         # qui n'existe pas.
         "lire_image",
+        # Vérification visuelle de l'application (onglet Application, largeur 1000).
+        "render_artefact",
+        "corriger_artefact",
         # Renommage et suppression d'un document existant : contenu jamais
         # régénéré ; la suppression passe par une validation humaine.
                 "renommer_document",
@@ -125,7 +128,14 @@ DEFINITION = AgentDefinition(
         "generation-document",
         # Direction artistique des livrables (documents, affiches, visuels).
         "design-anthropic",
+        # Applications interactives (render_artefact, corriger_artefact).
+        "artefact-interactif",
         "scripts-python",
+        # Playbooks de format (Anthropic adaptés).
+        "docx",
+        "pdf",
+        "xlsx",
+        "pptx",
     ),
     hitl_scenarios=SCENARIOS_HITL,
 )

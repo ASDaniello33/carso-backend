@@ -1,0 +1,28 @@
+Traceback (most recent call last):
+  File "C:\Users\Asus\Documents\CARSO_AI\backend\scripts\sonde_reload_immediat.py", line 159, in <module>
+    raise SystemExit(main())
+                     ^^^^^^
+  File "C:\Users\Asus\Documents\CARSO_AI\backend\scripts\sonde_reload_immediat.py", line 120, in main
+    attendre(
+  File "C:\Users\Asus\Documents\CARSO_AI\backend\scripts\sonde_reload_immediat.py", line 80, in attendre
+    if condition():
+       ^^^^^^^^^^^
+  File "C:\Users\Asus\Documents\CARSO_AI\backend\scripts\sonde_reload_immediat.py", line 122, in <lambda>
+    lambda: page.evaluate("() => (window.__lireJournal?.().reloads || []).length > 0"),
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Asus\Documents\CARSO_AI\backend\.venv\Lib\site-packages\playwright\sync_api\_generated.py", line 9413, in evaluate
+    self._sync(
+  File "C:\Users\Asus\Documents\CARSO_AI\backend\.venv\Lib\site-packages\playwright\_impl\_sync_base.py", line 115, in _sync
+    return task.result()
+           ^^^^^^^^^^^^^
+  File "C:\Users\Asus\Documents\CARSO_AI\backend\.venv\Lib\site-packages\playwright\_impl\_page.py", line 474, in evaluate
+    return await self._main_frame.evaluate(expression, arg)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Asus\Documents\CARSO_AI\backend\.venv\Lib\site-packages\playwright\_impl\_frame.py", line 346, in evaluate
+    await self._channel.send(
+  File "C:\Users\Asus\Documents\CARSO_AI\backend\.venv\Lib\site-packages\playwright\_impl\_connection.py", line 76, in send
+    return await self._connection.wrap_api_call(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Asus\Documents\CARSO_AI\backend\.venv\Lib\site-packages\playwright\_impl\_connection.py", line 632, in wrap_api_call
+    raise rewrite_error(error, f"{parsed_st['apiName']}: {error}") from None
+playwright._impl._errors.Error: Page.evaluate: Execution context was destroyed, most likely because of a navigation

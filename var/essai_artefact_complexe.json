@@ -1,0 +1,65 @@
+{
+  "artefact_complexe": {
+    "controles_detectes": true,
+    "run_termine": true,
+    "controles": {
+      "initial_compteur_0": true,
+      "initial_4_noms": true,
+      "initial_cases_decochees": true,
+      "case_aina_cliquee": true,
+      "case_aina_compteur_1": true,
+      "case_aina_texte_change": true,
+      "case_aina_cochee": true,
+      "filtre_presents_choisi": true,
+      "filtre_presents_aine_seul": true,
+      "filtre_presents_compteur_1": true,
+      "filtre_absents_choisi": true,
+      "filtre_absents_les_autres": true,
+      "filtre_tous_choisi": true,
+      "filtre_tous_4_noms": true,
+      "filtres_textes_differents": true,
+      "case_bako_compteur_2": true,
+      "case_bako_deux_cochees": true,
+      "reset_bouton_clique": true,
+      "reset_compteur_0": true,
+      "reset_cases_decochees": true,
+      "reset_4_noms": true,
+      "reset_texte_initial": true,
+      "reset_filtre_initial": true
+    },
+    "nb_cases": 4,
+    "options_filtre": [
+      "Tous",
+      "Présents",
+      "Absents"
+    ],
+    "textes": {
+      "initial": "Suivi des présences Session de formation : 4 participants 0 présent sur 4 Filtre Tous Présents Absents Tout réinitialiser Aina Absent Bako Absent Herizo Absent Mamy Absent",
+      "apres_aina": "Suivi des présences Session de formation : 4 participants 1 présent sur 4 Filtre Tous Présents Absents Tout réinitialiser Aina Présent Bako Absent Herizo Absent Mamy Absent",
+      "filtre_presents": "Suivi des présences Session de formation : 4 participants 1 présent sur 4 Filtre Tous Présents Absents Tout réinitialiser Aina Présent",
+      "filtre_absents": "Suivi des présences Session de formation : 4 participants 1 présent sur 4 Filtre Tous Présents Absents Tout réinitialiser Bako Absent Herizo Absent Mamy Absent",
+      "filtre_tous": "Suivi des présences Session de formation : 4 participants 1 présent sur 4 Filtre Tous Présents Absents Tout réinitialiser Aina Présent Bako Absent Herizo Absent Mamy Absent",
+      "apres_bako": "Suivi des présences Session de formation : 4 participants 2 présent sur 4 Filtre Tous Présents Absents Tout réinitialiser Aina Présent Bako Présent Herizo Absent Mamy Absent",
+      "apres_reset": "Suivi des présences Session de formation : 4 participants 0 présent sur 4 Filtre Tous Présents Absents Tout réinitialiser Aina Absent Bako Absent Herizo Absent Mamy Absent"
+    },
+    "interactions_ok": true,
+    "reponse_agent": "read file · 1 appel précédent Déplier read file read_file Terminé L'application de suivi des présences est affichée ci-dessus : cases à cocher, compteur « 0 présent sur 4 », filtre Tous/Présents/Absents et bouton « Tout réinitialiser », tous fonctionnels et sans erreur JavaScript."
+  },
+  "lecture_skills": {
+    "renders": 1,
+    "skills": {
+      "artefact-interactif": {
+        "occurrences": 1,
+        "avant_render": true
+      },
+      "design-anthropic": {
+        "occurrences": 1,
+        "avant_render": true
+      }
+    },
+    "appel_render_avant_lecture_design": false,
+    "ok": true
+  },
+  "ok": true,
+  "erreurs_console": []
+}

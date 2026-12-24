@@ -42,6 +42,7 @@ from app.agents.mode_visualisation import EnteteModeVisualisationMiddleware
 from app.agents.page_courante import BLOC_PAGE_COURANTE, EntetePageCouranteMiddleware
 from app.agents.pieces_jointes_contexte import BLOC_PIECES_JOINTES
 from app.agents.prompt import (
+    BLOC_ARTEFACT_INTERACTIF,
     BLOC_BASE_CONNAISSANCE,
     BLOC_DOCUMENTS_ET_FICHIERS,
     BLOC_ESPACE_TRAVAIL,
@@ -53,6 +54,7 @@ from app.agents.prompt import (
     TOOLS_MODELE_ORGANISATION,
 )
 from app.agents.providers import AgentConfigurationError, build_chat_model
+from app.agents.vision_auto import VisionAutoMiddleware
 from app.core.config import Settings, get_settings
 from app.core.errors import ValidationError as BusinessValidationError
 from app.tools.base import TypedTool, to_langchain_tool
@@ -159,6 +161,13 @@ def build_system_prompt(
 
     annuaire = bloc_annuaire(definition)
     affichage = bloc_outils_frontend(definition.agent_id)
+    # Artefact interactif : largeur du panneau et thème clair/sombre par
+    # variables --carso-* — seulement pour un agent qui possède l'outil.
+    artefact = (
+        BLOC_ARTEFACT_INTERACTIF
+        if "render_artefact" in definition.allowed_tools()
+        else ""
+    )
     skills = bloc_skills(definition)
     mcp = bloc_outils_mcp(outils_mcp)
     # La recherche web et les alias de page ne sont annoncés qu'à un agent qui
@@ -228,6 +237,7 @@ def build_system_prompt(
         connaissance,
         skills,
         affichage,
+        artefact,
         annuaire,
     ]
     if extra:
@@ -335,6 +345,19 @@ def create_carso_deep_agent(
     affichage = _middleware_frontend(definition.agent_id)
     if affichage is not None:
         middleware.append(affichage)
+    # Affichage de l'artefact : render_artefact rend, vérifie et affiche.
+    # Tout appel résiduel à generateSandboxedUi est refusé (message lisible).
+    if "render_artefact" in definition.allowed_tools():
+        from app.agents.frontend_tools_middleware import ArtefactVerificationMiddleware
+
+        middleware.append(ArtefactVerificationMiddleware())
+    # Playbook de format : docx / pdf / xlsx / pptx doivent être lus avant
+    # de générer le livrable correspondant (constat du 24/12 : l'agent ne
+    # lisait que le skill de design).
+    if "generer_document_professionnel" in definition.allowed_tools():
+        from app.agents.frontend_tools_middleware import SkillsFormatMiddleware
+
+        middleware.append(SkillsFormatMiddleware(definition.skills))
     # Exclusion des outils intégrés hors contrat (``grep``) : après les
     # middlewares qui ajoutent des outils (fichiers Deep Agents, affichage).
     middleware.append(ExclusionOutilsMiddleware())
@@ -373,6 +396,10 @@ def create_carso_deep_agent(
     # doit être attribuable au fournisseur sans campagne de mesures.
     middleware.append(MesureLatenceModeleMiddleware(definition.agent_id))
     middleware.append(ImagesOutilsMiddleware())
+    # Repli automatique : un modèle qui refuse les images (HTTP 400 du
+    # fournisseur) reçoit le tour sans image au lieu de casser le run ;
+    # aucun réglage manuel de vision n'est nécessaire.
+    middleware.append(VisionAutoMiddleware())
     kwargs["middleware"] = middleware
     return create_deep_agent(**kwargs)
 

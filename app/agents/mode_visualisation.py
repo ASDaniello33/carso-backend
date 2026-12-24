@@ -4,9 +4,9 @@ L'agent statistique a deux moteurs de génération visuelle, indépendants :
 
 - ``dashboard`` — le dashboard classique (outil frontend ``generer_dashboard``),
   comportement par défaut ;
-- ``artifact`` — une application interactive HTML/CSS/JS (outil frontend
-  ``generateSandboxedUi``, Open Generative UI), rendue dans une iframe
-  sandboxée côté navigateur.
+- ``artifact`` — une application interactive HTML/CSS/JS (outil backend
+  ``render_artefact`` : rendu hors ligne, vérifié, puis affiché par
+  l'interface), rendue dans une iframe sandboxée côté navigateur.
 
 Le sélecteur vit dans l'interface (panneau de l'agent statistique). Le
 frontend publie le choix via ``useAgentContext`` ; ce module le lit sur le même

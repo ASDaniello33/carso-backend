@@ -114,6 +114,10 @@ BLOC_MODELE_ORGANISATION = charger_prompt("blocs/modele_organisation")
 #: Bloc « espace de travail » : injecté aux agents qui portent
 #: ``run_python_script`` (INC-116) — où écrire, ce qui persiste, ce qui est refusé.
 BLOC_ESPACE_TRAVAIL = charger_prompt("blocs/espace_travail")
+#: Bloc « artefact interactif » : injecté aux agents qui disposent de
+#: ``render_artefact`` (tous les agents UI) — appel unique (rendu, vérifié,
+#: affiché), largeur du panneau, variables de thème clair/sombre, tableau défilant.
+BLOC_ARTEFACT_INTERACTIF = charger_prompt("blocs/artefact_interactif")
 
 #: Outils qui signalent un agent capable de lire, créer ou modifier un document
 #: métier — condition d'injection du bloc ci-dessus.
@@ -170,6 +174,7 @@ TOOLS_MODELE_ORGANISATION: frozenset[str] = frozenset(
 
 __all__ = [
     "ASSISTANT_FORMATEUR_SYSTEM_PROMPT",
+    "BLOC_ARTEFACT_INTERACTIF",
     "BLOC_BASE_CONNAISSANCE",
     "BLOC_DOCUMENTS_ET_FICHIERS",
     "BLOC_ESPACE_TRAVAIL",

@@ -1,0 +1,171 @@
+{
+  "1_affiche": true,
+  "1_etat": {
+    "blocs": 1,
+    "iframe_hauteur": 200,
+    "texte": "",
+    "persiste": {
+      "octets": 353,
+      "agents": {
+        "agent_rh": {
+          "fil": "43e2651d-268a-476c-a046-79370e26a00d",
+          "nb": 1,
+          "roles": [
+            "user"
+          ],
+          "activites": []
+        }
+      }
+    },
+    "url": "/missions"
+  },
+  "2_apres_run": {
+    "blocs": 1,
+    "iframe_hauteur": 104,
+    "texte": "",
+    "persiste": {
+      "octets": 2328,
+      "agents": {
+        "agent_rh": {
+          "fil": "43e2651d-268a-476c-a046-79370e26a00d",
+          "nb": 4,
+          "roles": [
+            "user",
+            "assistant",
+            "tool",
+            "activity"
+          ],
+          "activites": [
+            "rendu-repro-activity"
+          ]
+        }
+      }
+    },
+    "url": "/missions"
+  },
+  "3_chat_ferme": {
+    "blocs": 1,
+    "iframe_hauteur": 104,
+    "texte": "",
+    "persiste": {
+      "octets": 2328,
+      "agents": {
+        "agent_rh": {
+          "fil": "43e2651d-268a-476c-a046-79370e26a00d",
+          "nb": 4,
+          "roles": [
+            "user",
+            "assistant",
+            "tool",
+            "activity"
+          ],
+          "activites": [
+            "rendu-repro-activity"
+          ]
+        }
+      }
+    },
+    "url": "/missions"
+  },
+  "4_chat_reouvert": {
+    "blocs": 1,
+    "iframe_hauteur": 104,
+    "texte": "",
+    "persiste": {
+      "octets": 2328,
+      "agents": {
+        "agent_rh": {
+          "fil": "43e2651d-268a-476c-a046-79370e26a00d",
+          "nb": 4,
+          "roles": [
+            "user",
+            "assistant",
+            "tool",
+            "activity"
+          ],
+          "activites": [
+            "rendu-repro-activity"
+          ]
+        }
+      }
+    },
+    "url": "/missions"
+  },
+  "5_section_rapports": {
+    "blocs": 0,
+    "iframe_hauteur": 0,
+    "texte": "",
+    "persiste": {
+      "octets": 2328,
+      "agents": {
+        "agent_rh": {
+          "fil": "43e2651d-268a-476c-a046-79370e26a00d",
+          "nb": 4,
+          "roles": [
+            "user",
+            "assistant",
+            "tool",
+            "activity"
+          ],
+          "activites": [
+            "rendu-repro-activity"
+          ]
+        }
+      }
+    },
+    "url": "/rapports"
+  },
+  "6_retour_missions": {
+    "blocs": 1,
+    "iframe_hauteur": 104,
+    "texte": "",
+    "persiste": {
+      "octets": 2328,
+      "agents": {
+        "agent_rh": {
+          "fil": "43e2651d-268a-476c-a046-79370e26a00d",
+          "nb": 4,
+          "roles": [
+            "user",
+            "assistant",
+            "tool",
+            "activity"
+          ],
+          "activites": [
+            "rendu-repro-activity"
+          ]
+        }
+      }
+    },
+    "url": "/missions"
+  },
+  "7_apres_reload": {
+    "blocs": 1,
+    "iframe_hauteur": 104,
+    "texte": "",
+    "persiste": {
+      "octets": 2328,
+      "agents": {
+        "agent_rh": {
+          "fil": "43e2651d-268a-476c-a046-79370e26a00d",
+          "nb": 4,
+          "roles": [
+            "user",
+            "assistant",
+            "tool",
+            "activity"
+          ],
+          "activites": [
+            "rendu-repro-activity"
+          ]
+        }
+      }
+    },
+    "url": "/missions"
+  },
+  "7_revient": true,
+  "journal": {
+    "requetes": [],
+    "flux": []
+  }
+}

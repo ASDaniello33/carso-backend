@@ -119,7 +119,14 @@ DEFINITION = AgentDefinition(
         "generation-document",
         # Direction artistique des livrables (documents, affiches, visuels).
         "design-anthropic",
+        # Applications interactives (render_artefact, corriger_artefact).
+        "artefact-interactif",
         "scripts-python",
+        # Playbooks de format (Anthropic adaptés).
+        "docx",
+        "pdf",
+        "xlsx",
+        "pptx",
     ),
     hitl_scenarios=SCENARIOS_HITL,
     # Le graphe se résout par compte : instructions, outils retirés et

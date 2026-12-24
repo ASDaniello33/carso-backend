@@ -101,6 +101,9 @@ DEFINITION = AgentDefinition(
         # Une pièce jointe image (scan, capture) se lit en la **voyant** : le
         # texte extrait d'une image n'existe pas.
         "lire_image",
+        # Vérification visuelle d'un artefact interactif : rendu Chromium hors ligne.
+        "render_artefact",
+        "corriger_artefact",
         # Renommage et suppression d'un document existant : contenu jamais
         # régénéré ; la suppression passe par une validation humaine.
         "renommer_document",
@@ -139,6 +142,13 @@ DEFINITION = AgentDefinition(
         "docx-officiels",
         "generation-document",
         "design-anthropic",
+        # Applications interactives (render_artefact, corriger_artefact).
+        "artefact-interactif",
+        # Playbooks de format (Anthropic adaptés).
+        "docx",
+        "pdf",
+        "xlsx",
+        "pptx",
     ),
     hitl_scenarios=SCENARIOS_HITL,
 )

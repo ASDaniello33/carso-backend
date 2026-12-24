@@ -12,8 +12,6 @@ du backend. Métadonnées du PDF signées CARSO.
 
 from __future__ import annotations
 
-import asyncio
-import concurrent.futures
 import datetime
 import functools
 import html
@@ -25,15 +23,26 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
-from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
 from pypdf import PdfReader, PdfWriter
+
+from app.documents.navigateur import (
+    bloquer_reseau as _bloquer_reseau,
+)
+from app.documents.navigateur import (
+    executer_hors_boucle as _executer,
+)
+from app.documents.navigateur import (
+    lancer_navigateur as _lancer,
+)
+from app.documents.navigateur import (
+    sans_chemin as _sans_chemin,
+)
 
 from .css_agent import sans_regles_page
 from .html_builder import DocumentPrepare, EntreeSommaire, construire_html, remplir_numeros
 from .themes import Theme
 
-CANAUX = ("msedge", "chrome", None)  # None = Chromium installé par « playwright install »
 MARGES_CORPS = {"top": "24mm", "bottom": "20mm", "left": "18mm", "right": "18mm"}
 MARGES_NULLES = {"top": "0", "bottom": "0", "left": "0", "right": "0"}
 POLICE_GABARIT = "'Segoe UI', Arial, sans-serif"
@@ -42,69 +51,8 @@ POLICE_GABARIT = "'Segoe UI', Arial, sans-serif"
 #: navigateur qui ne répond pas figeait l'appel de tool — et donc la boucle
 #: d'événements du backend (voir docs/validation/INCREMENT-54, où un tool de
 #: 16 s figeait déjà l'interface). Un dépassement devient ici une erreur claire.
-TIMEOUT_LANCEMENT_MS = 20_000
 TIMEOUT_NAVIGATION_MS = 30_000
 TIMEOUT_RENDU_MS = 60_000
-
-
-#: Motifs de chemins absolus (Windows et POSIX) à masquer dans les messages
-#: d'erreur renvoyés à l'agent : la cause reste lisible (« Edge introuvable »),
-#: l'arborescence du serveur ne fuit pas (AGENTS.md §9).
-_RE_CHEMIN = re.compile(r"(?:[A-Za-z]:[\\/][^\s'\";)]*|/(?:usr|home|opt|var|tmp|mnt)/[^\s'\";)]*)")
-
-
-def _sans_chemin(texte: str) -> str:
-    """Remplace les chemins absolus par ``<chemin>`` dans un message d'erreur."""
-    return _RE_CHEMIN.sub("<chemin>", texte)
-
-
-def _href_carso() -> str:
-    """Consigne d'installation du navigateur (cause réelle, jamais un renvoi à uv).
-
-    Le serveur passe d'abord : un Linux headless n'a ni Edge ni Chrome, et le
-    Chromium téléchargé sans ``--with-deps`` démarre mal (bibliothèques
-    partagées absentes). Le poste de développement, ensuite : Edge/Chrome y
-    sont déjà installés et suffisent.
-    """
-    return (
-        "Dans l'environnement du backend, executer `python -m playwright install "
-        "--with-deps chromium` (serveur Linux/conteneur : --with-deps installe "
-        "aussi les bibliotheques systeme du navigateur) ; sur un poste de "
-        "developpement, Microsoft Edge ou Google Chrome installe suffit."
-    )
-
-
-class NavigateurIndisponible(RuntimeError):
-    """Aucun navigateur Chromium utilisable n'a été trouvé."""
-
-
-def _executer(fonction, *args, **kwargs):
-    """L'API sync de Playwright refuse de tourner dans une boucle asyncio.
-
-    Dans ce cas (appel depuis un handler async), le rendu passe par un thread.
-    """
-    try:
-        asyncio.get_running_loop()
-    except RuntimeError:
-        return fonction(*args, **kwargs)
-    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-        return pool.submit(fonction, *args, **kwargs).result()
-
-
-def _lancer(playwright):
-    erreurs = []
-    for canal in CANAUX:
-        try:
-            if canal:
-                return playwright.chromium.launch(channel=canal, timeout=TIMEOUT_LANCEMENT_MS)
-            return playwright.chromium.launch(timeout=TIMEOUT_LANCEMENT_MS)
-        except PlaywrightError as exc:
-            motif = _sans_chemin(str(exc).strip().splitlines()[0])
-            erreurs.append(f"{canal or 'chromium'}: {motif}")
-    raise NavigateurIndisponible(
-        "Aucun navigateur Chromium trouve (Edge, Chrome ou Chromium de Playwright). "
-        f"{_href_carso()} " + " | ".join(erreurs)
-    )
 
 
 def _tester_navigateur() -> tuple[bool, str]:
@@ -176,24 +124,6 @@ def _marges_document(marges_mm: dict[str, float] | None) -> dict[str, str]:
         "left": f"{marges_mm.get('left', 18):g}mm",
         "right": f"{marges_mm.get('right', 18):g}mm",
     }
-
-
-def _bloquer_reseau(page: Any) -> None:
-    """Aucune requête réseau pendant le rendu : le document est autonome.
-
-    Les images http(s) sont récupérées et embarquées **avant** le rendu (par
-    l'outil) ; laisser Chromium les chercher à nouveau ouvrirait une SSRF par
-    CSS ou HTML écrit par un modèle.
-    """
-
-    def _routeur(route: Any) -> None:
-        url = route.request.url
-        if url.startswith(("file:", "data:", "about:", "blob:")):
-            route.continue_()
-        else:
-            route.abort()
-
-    page.route("**/*", _routeur)
 
 
 def _rendre(

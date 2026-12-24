@@ -1,0 +1,50 @@
+{
+  "1_run_affiche": true,
+  "1_etat": {
+    "blocs": 1,
+    "iframe_hauteur": 101,
+    "texte": "",
+    "persiste": {
+      "agent_rh": {
+        "nb": 3,
+        "roles": [
+          "user",
+          "assistant",
+          "activity"
+        ]
+      }
+    }
+  },
+  "1_texte": "",
+  "2_apres_suppression": {
+    "blocs": 1,
+    "iframe_hauteur": 101,
+    "texte": "",
+    "persiste": {
+      "agent_rh": {
+        "nb": 2,
+        "roles": [
+          "user",
+          "assistant"
+        ]
+      }
+    }
+  },
+  "3_apres_reload": {
+    "blocs": 1,
+    "iframe_hauteur": 101,
+    "texte": "",
+    "persiste": {
+      "agent_rh": {
+        "nb": 3,
+        "roles": [
+          "user",
+          "assistant",
+          "activity"
+        ]
+      }
+    }
+  },
+  "3_revient": true,
+  "ok": true
+}

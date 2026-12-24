@@ -128,10 +128,20 @@ DEFINITION = AgentDefinition(
         # Direction artistique (principes Anthropic adaptés à CARSO) : thème,
         # composition, affiche, présentation.
         "design-anthropic",
+        # Applications interactives (render_artefact, corriger_artefact).
+        "artefact-interactif",
+        # Chaîne « modèle d'une organisation » (copier puis éditer la copie).
+        "modele-organisation",
         # Outils réels de l'agent : import d'un tableau XLSX et script ancré
         # pour un traitement en série.
         "xlsx-officiels",
         "scripts-python",
+        # Playbooks de format (Anthropic adaptés) : le playbook du format
+        # doit être lu avant de générer le livrable correspondant.
+        "docx",
+        "pdf",
+        "xlsx",
+        "pptx",
     ),
     hitl_scenarios=(
         HitlScenario(

@@ -1,0 +1,104 @@
+{
+  "chat": {
+    "duree_s": 28.4,
+    "panneau": {
+      "largeur": 415,
+      "hauteur": 851
+    },
+    "iframe": {
+      "w": 361,
+      "h": 1466
+    },
+    "bascule_theme": "ok",
+    "clair": {
+      "attributTheme": "light",
+      "viewport": 361,
+      "htmlClientWidth": 361,
+      "htmlScrollWidth": 361,
+      "depassement": 0,
+      "overflowXHtml": "auto",
+      "overflowYHtml": "hidden",
+      "fondBody": "oklch(0.985 0.003 240)",
+      "texteBody": "oklch(0.22 0.03 250)",
+      "varFond": "oklch(0.985 0.003 240)",
+      "varSurface": "oklch(1 0 0)",
+      "surfacesClaires": 8,
+      "defilants": [
+        {
+          "classe": "tableau-defilant",
+          "w": 311,
+          "scrollWidth": 497,
+          "clientWidth": 311,
+          "maxDefilement": 186,
+          "overflowX": "auto"
+        }
+      ],
+      "tronques": 0,
+      "conteneursTableau": 1,
+      "occurrencesVariablesAgent": 20
+    },
+    "controle_defilement": {
+      "scrollWidth": 912,
+      "clientWidth": 361,
+      "overflowX": "auto",
+      "defilement": 551
+    },
+    "sombre": {
+      "attributTheme": "dark",
+      "viewport": 361,
+      "htmlClientWidth": 361,
+      "htmlScrollWidth": 361,
+      "depassement": 0,
+      "overflowXHtml": "auto",
+      "overflowYHtml": "hidden",
+      "fondBody": "oklch(0.16 0.025 255)",
+      "texteBody": "oklch(0.93 0.008 240)",
+      "varFond": "oklch(0.16 0.025 255)",
+      "varSurface": "oklch(0.2 0.028 255)",
+      "surfacesClaires": 0,
+      "defilants": [
+        {
+          "classe": "tableau-defilant",
+          "w": 311,
+          "scrollWidth": 497,
+          "clientWidth": 311,
+          "maxDefilement": 186,
+          "overflowX": "auto"
+        }
+      ],
+      "tronques": 0,
+      "conteneursTableau": 1,
+      "occurrencesVariablesAgent": 20
+    },
+    "sandbox_conservee": true,
+    "largeur_ok": true,
+    "defilements_internes_ok": true,
+    "defilement_controle_ok": true,
+    "theme_sombre_ok": true
+  },
+  "rapports": {
+    "duree_s": 28.4,
+    "application_prete": true,
+    "classe_dark": true,
+    "mesure": {
+      "attributTheme": "dark",
+      "viewport": 1134,
+      "htmlClientWidth": 1134,
+      "htmlScrollWidth": 1134,
+      "depassement": 0,
+      "overflowXHtml": "auto",
+      "overflowYHtml": "hidden",
+      "fondBody": "oklch(0.16 0.025 255)",
+      "texteBody": "oklch(0.93 0.008 240)",
+      "varFond": "oklch(0.16 0.025 255)",
+      "varSurface": "oklch(0.2 0.028 255)",
+      "surfacesClaires": 0,
+      "defilants": [],
+      "tronques": 0,
+      "conteneursTableau": 0,
+      "occurrencesVariablesAgent": 18
+    },
+    "theme_sombre_ok": true
+  },
+  "erreurs_console": []
+}

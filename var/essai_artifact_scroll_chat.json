@@ -1,0 +1,63 @@
+{
+  "duree_generation_s": 48.7,
+  "pret": true,
+  "avant": {
+    "present": true,
+    "iframe": true,
+    "overlay": false,
+    "zoneClientHeight": 630,
+    "zoneScrollHeight": 2545,
+    "zoneScrollTop": 0,
+    "zoneHeight": 630,
+    "zoneMaxHeight": "630px",
+    "overflowY": "auto",
+    "iframeHeight": 2545,
+    "iframeWidth": 361,
+    "iframeTop": 102,
+    "zoneTop": 102,
+    "zoneBottom": 732
+  },
+  "point_molette": {
+    "x": 1232,
+    "y": 820
+  },
+  "apres": {
+    "present": true,
+    "iframe": true,
+    "overlay": false,
+    "zoneClientHeight": 630,
+    "zoneScrollHeight": 2545,
+    "zoneScrollTop": 0,
+    "zoneHeight": 630,
+    "zoneMaxHeight": "630px",
+    "overflowY": "auto",
+    "iframeHeight": 2545,
+    "iframeWidth": 361,
+    "iframeTop": 102,
+    "zoneTop": 102,
+    "zoneBottom": 732
+  },
+  "apres_repli": {
+    "present": true,
+    "iframe": true,
+    "overlay": false,
+    "zoneClientHeight": 630,
+    "zoneScrollHeight": 2545,
+    "zoneScrollTop": 420,
+    "zoneHeight": 630,
+    "zoneMaxHeight": "630px",
+    "overflowY": "auto",
+    "iframeHeight": 2545,
+    "iframeWidth": 361,
+    "iframeTop": -318,
+    "zoneTop": 102,
+    "zoneBottom": 732
+  },
+  "hauteur_bornee": true,
+  "contenu_plus_haut": true,
+  "molette_defile": true,
+  "cadre_reste_visible": true,
+  "zone_max_height": "630px",
+  "erreurs_console": [],
+  "ok": true
+}

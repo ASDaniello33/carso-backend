@@ -57,6 +57,7 @@ from app.documents.spec import (
     Tableau,
     Titre,
 )
+from app.documents.renderers.commun import couleur_cellule
 from app.documents.styles import (
     FORMATS_MM,
     DocumentStyle,
@@ -804,8 +805,12 @@ class _RenduPdf:
                         hauteur,
                         style="DF" if (fond and filets) else ("F" if fond else "D"),
                     )
-                couleur = placee.cellule.couleur_texte or (
-                    tokens.entete_couleur if en_entete else self.style.corps.couleur
+                couleur = couleur_cellule(
+                    placee.cellule,
+                    en_entete=en_entete,
+                    style=self.style,
+                    tokens=tokens,
+                    fond=fond,
                 )
                 gras = (
                     placee.cellule.gras

@@ -1,0 +1,84 @@
+{
+  "duree_run_s": 152.0,
+  "application_prete": true,
+  "etat": {
+    "present": true,
+    "iframe": true,
+    "overlay": false,
+    "w": 1134,
+    "h": 526,
+    "onglets": [
+      {
+        "texte": "Vue d'ensemble",
+        "actif": false,
+        "desactive": false
+      },
+      {
+        "texte": "Généré par l'agent",
+        "actif": false,
+        "desactive": true
+      },
+      {
+        "texte": "Application",
+        "actif": true,
+        "desactive": false
+      }
+    ],
+    "carte": "Application interactive généréeElle s'affiche dans la page Rapports, onglet Application.Ouvrir dans Rapports",
+    "artefactChat": 0
+  },
+  "texte_iframe": "Simulateur de rentabilité\n\nAjustez le prix de vente et la quantité : le chiffre d'affaires et la marge se recalculent instantanément.\n\nPrix de vente unitaire (Ar)\n10 000 Ar\nQuantité vendue\n50\nCoût unitaire (Ar)\n6 000 Ar\n500 000 Ar\nChiffre d'affaires\n300 000 Ar\nCoût total\n200 000 Ar\nMarge\n40 %\nTaux de marge\n\nFormules : CA = prix × quantité ; marge = CA − (coût unitaire × quantité) ; taux de marge = marge / CA. Valeurs de démonstration, aucune donnée CARSO.\n\nRéinitialiser",
+  "curseurs": 3,
+  "debordement": 0,
+  "ordre_outils": [
+    "read_file",
+    "render_artefact",
+    "render_artefact"
+  ],
+  "appels_render": [
+    {
+      "arguments": {
+        "css": ":root { font-size: 16px; }\n* { box-sizing: border-box; }\nbody {\n  margin: 0; padding: 16px;\n  font-f",
+        "html": "<h1>Simulateur de rentabilité</h1>\n<p class=\"sous\">Ajustez le prix de vente et la quantité : le chif",
+        "jsExpressions": [
+          "init()"
+        ],
+        "jsFunctions": "function fmt(n) {\n  return new Intl.NumberFormat('fr-FR').format(Math.round(n)) + ' Ar';\n}\nfunction ",
+        "largeur": 1000,
+        "theme": "clair"
+      },
+      "resultat_debut": "{\"ok\": true, \"largeur\": 1000, \"theme\": \"clair\", \"hauteur_totale\": 800, \"hauteur_capturee\": 800, \"tronquee\": false, \"largeur_contenu\": 1000, \"debordement_horizontal\": false, \"ressources_externes_bloquees\": 0, \"erreurs_js\": [], \"tranches\": 1, \"vision_activee\": true, \"avertissements\": [], \"message\": \"Rendu visuel de l'artefact fourni : observe réellement l'image ou les images jointes (lisibilité du texte, contrôles coupés ou qui se chevauchent, contraste, débordement) avant de présenter l'artefact. S'il réussit, l'interface affiche l'artefact avec ces mêmes arguments : aucun autre appel n'est néc"
+    },
+    {
+      "arguments": {
+        "css": ":root { font-size: 16px; }\n* { box-sizing: border-box; }\nbody {\n  margin: 0; padding: 16px;\n  font-f",
+        "html": "<h1>Simulateur de rentabilité</h1>\n<p class=\"sous\">Ajustez le prix de vente et la quantité : le chif",
+        "jsExpressions": [
+          "init()"
+        ],
+        "jsFunctions": "function fmt(n) {\n  return new Intl.NumberFormat('fr-FR').format(Math.round(n)) + ' Ar';\n}\nfunction ",
+        "largeur": 1000,
+        "theme": "sombre"
+      },
+      "resultat_debut": "{\"ok\": true, \"largeur\": 1000, \"theme\": \"sombre\", \"hauteur_totale\": 800, \"hauteur_capturee\": 800, \"tronquee\": false, \"largeur_contenu\": 1000, \"debordement_horizontal\": false, \"ressources_externes_bloquees\": 0, \"erreurs_js\": [], \"tranches\": 1, \"vision_activee\": true, \"avertissements\": [], \"message\": \"Rendu visuel de l'artefact fourni : observe réellement l'image ou les images jointes (lisibilité du texte, contrôles coupés ou qui se chevauchent, contraste, débordement) avant de présenter l'artefact. S'il réussit, l'interface affiche l'artefact avec ces mêmes arguments : aucun autre appel n'est né"
+    }
+  ],
+  "analyse": {
+    "aucun_generateSandboxedUi": true,
+    "html_complet_dans_le_rendu": true,
+    "resultat_ok": true,
+    "image_transportee": true,
+    "largeurs_demandees": [
+      "1000"
+    ],
+    "onglet_application_actif": true,
+    "application_dans_onglet": true,
+    "carte_chat_seule": true,
+    "iframe_large": true,
+    "iframe_haute": true,
+    "contenu_iframe_present": true,
+    "reponse_decrit_l_application": true
+  },
+  "erreurs_console": [],
+  "ok": true
+}

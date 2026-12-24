@@ -1,0 +1,14 @@
+{
+  "artefact_dans_chat": true,
+  "duree_s": 21.2,
+  "details": {
+    "iframes_chat": 1,
+    "cartes_statistique": 0,
+    "iframe": {
+      "h": 1188,
+      "w": 363
+    },
+    "onglet_application": 0
+  },
+  "erreurs_console": []
+}

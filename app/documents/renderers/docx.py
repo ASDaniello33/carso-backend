@@ -583,6 +583,15 @@ def _rendre_tableau(
             cellule = table.cell(placee.ligne, placee.colonne)
             cellule.text = ""
             paragraphe_cellule = cellule.paragraphs[0]
+            fond = fond_cellule(
+                placee.cellule,
+                en_entete=en_entete,
+                total=total,
+                alternance=alternance,
+                tokens=tokens,
+            )
+            if en_entete and bloc.couleur_entete and placee.cellule.fond is None:
+                fond = bloc.couleur_entete
             tokens_cellule = StyleTexte(
                 police=style.corps.police,
                 taille_pt=placee.cellule.taille_pt or tokens.taille_pt,
@@ -591,7 +600,11 @@ def _rendre_tableau(
                 ),
                 italique=bool(placee.cellule.italique),
                 couleur=couleur_cellule(
-                    placee.cellule, en_entete=en_entete, style=style, tokens=tokens
+                    placee.cellule,
+                    en_entete=en_entete,
+                    style=style,
+                    tokens=tokens,
+                    fond=fond,
                 ),
             )
             if placee.cellule.runs:
@@ -611,15 +624,6 @@ def _rendre_tableau(
             if placee.cellule.souligne:
                 for run in paragraphe_cellule.runs:
                     run.font.underline = True
-            fond = fond_cellule(
-                placee.cellule,
-                en_entete=en_entete,
-                total=total,
-                alternance=alternance,
-                tokens=tokens,
-            )
-            if en_entete and bloc.couleur_entete and placee.cellule.fond is None:
-                fond = bloc.couleur_entete
             if fond:
                 xml.ombrer_cellule(cellule, fond)
             if bloc.marges_cellules_mm is not None or placee.cellule.marge_interne_mm:
